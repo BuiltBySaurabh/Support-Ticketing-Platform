@@ -8,3 +8,9 @@ class TicketListSerializer(serializers.ModelSerializer):
         model = Ticket
         fields = ("id", "subject", "status", "priority", "created_at")
         read_only_fields = fields
+
+class TicketCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Ticket
+        fields = ("id", "subject", "description", "status", "priority")
+        read_only_fields = ("id", "status", "priority")

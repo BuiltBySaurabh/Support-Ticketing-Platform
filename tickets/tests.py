@@ -152,3 +152,76 @@ class TicketListTests(APITestCase):
         )
 
         self.assertEqual(response.status_code, 404)
+class TicketCreateTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model()
+        cls.customer = users.objects.create_user(username="create-customer")
+        cls.agent = users.objects.create_user(username="create-agent")
+        cls.northwind = Organization.objects.create(name="Northwind", slug="northwind")
+        cls.contoso = Organization.objects.create(name="Contoso", slug="contoso")
+
+        cls.customer_membership = Membership.objects.create(
+            user=cls.customer,
+            organization=cls.northwind,
+            role=Membership.Role.CUSTOMER,
+        )
+        cls.agent_membership = Membership.objects.create(
+            user=cls.agent,
+            organization=cls.northwind,
+            role=Membership.Role.AGENT,
+        )
+
+    def setUp(self):
+        self.url = reverse("ticket-list", kwargs={"slug": self.northwind.slug})
+        self.payload = {"subject": "Hello", "description": "First ticket"}
+
+    def test_customer_creates_ticket_with_server_controlled_fields(self):
+        self.client.force_login(self.customer)
+        response = self.client.post(
+            self.url,
+            {
+                **self.payload,
+                "organization": self.contoso.pk,
+                "requester": self.agent_membership.pk,
+                "assignee": self.agent_membership.pk,
+                "status": "closed",
+                "priority": "urgent",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        ticket = Ticket.objects.get(pk=response.json()["id"])
+        self.assertEqual(ticket.organization_id, self.northwind.pk)
+        self.assertEqual(ticket.requester_id, self.customer_membership.pk)
+        self.assertIsNone(ticket.assignee_id)
+        self.assertEqual(ticket.status, Ticket.Status.OPEN)
+        self.assertEqual(ticket.priority, Ticket.Priority.NORMAL)
+
+    def test_customer_cannot_create_ticket_in_another_organization(self):
+        self.client.force_login(self.customer)
+        url = reverse("ticket-list", kwargs={"slug": self.contoso.slug})
+
+        response = self.client.post(url, self.payload, format="json")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(Ticket.objects.exists())
+
+    def test_agent_cannot_create_customer_ticket(self):
+        self.client.force_login(self.agent)
+
+        response = self.client.post(self.url, self.payload, format="json")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(Ticket.objects.exists())
+
+    def test_blank_subject_is_rejected(self):
+        self.client.force_login(self.customer)
+        payload = {**self.payload, "subject": "   "}
+
+        response = self.client.post(self.url, payload, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("subject", response.json())
+        self.assertFalse(Ticket.objects.exists())
