@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.test import TestCase
+from django.db import IntegrityError, transaction
 
 from organizations.models import Membership, Organization
 
@@ -20,6 +21,20 @@ class TicketModelTests(TestCase):
         cls.other_membership = Membership.objects.create(
             user=user, organization=contoso, role=Membership.Role.AGENT
         )
+    def test_database_rejects_cross_organization_memberships(self):
+        for field in ("requester", "assignee"):
+            with self.subTest(field=field):
+                ticket = self.make_ticket()
+                setattr(ticket, field, self.other_membership)
+
+                with self.assertRaises(IntegrityError) as result:
+                    with transaction.atomic():
+                        ticket.save()
+
+                self.assertEqual(
+                    result.exception.__cause__.diag.constraint_name,
+                    f"ticket_{field}_same_organization_fk",
+                )
 
     def make_ticket(self):
         return Ticket(
