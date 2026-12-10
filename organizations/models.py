@@ -25,8 +25,8 @@ class Membership(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["organization", "user"],
-                name="unique_membership_per_organization_user",
+                fields=["id", "organization"],
+                name="unique_membership_id_organization",
             ),
         ]
 
