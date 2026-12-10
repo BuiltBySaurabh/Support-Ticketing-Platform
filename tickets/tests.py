@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.test import TestCase
-
+from django.db import IntegrityError, transaction
 from django.urls import reverse
 from rest_framework.test import APITestCase
 
@@ -42,15 +42,27 @@ class TicketModelTests(TestCase):
         self.assertEqual(ticket.priority, Ticket.Priority.NORMAL)
         self.assertIsNone(ticket.assignee_id)
 
-    def test_rejects_memberships_from_another_organization(self):
+    def test_database_rejects_cross_organization_memberships(self):
         for field in ("requester", "assignee"):
             with self.subTest(field=field):
                 ticket = self.make_ticket()
                 setattr(ticket, field, self.other_membership)
 
+                with self.assertRaises(IntegrityError) as result:
+                    with transaction.atomic():
+                        ticket.save()
+
+                self.assertEqual(
+                    result.exception.__cause__.diag.constraint_name,
+                    f"ticket_{field}_same_organization_fk",
+                )
+    def test_rejects_memberships_from_another_organization(self):
+        for field in ("requester", "assignee"):
+            with self.subTest(field=field):
+                ticket = self.make_ticket()
+                setattr(ticket, field, self.other_membership)
                 with self.assertRaises(ValidationError) as result:
                     ticket.full_clean()
-
                 self.assertIn(field, result.exception.message_dict)
 
 class TicketListTests(APITestCase):
