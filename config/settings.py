@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "accounts.apps.AccountsConfig",
     "organizations.apps.OrganizationsConfig",
     "rest_framework",
+    "tickets.apps.TicketsConfig",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
