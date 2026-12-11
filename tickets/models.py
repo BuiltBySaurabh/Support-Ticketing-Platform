@@ -83,3 +83,15 @@ class TicketMessage(models.Model):
     )
     body = models.TextField(max_length=5000)
     created_at = models.DateTimeField(auto_now_add=True)
+
+class TicketStatusEvent(models.Model):
+    ticket = models.ForeignKey(
+        Ticket, on_delete=models.PROTECT, related_name="status_events"
+    )
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.PROTECT
+    )
+    actor = models.ForeignKey(Membership, on_delete=models.PROTECT)
+    from_status = models.CharField(max_length=20, choices=Ticket.Status.choices)
+    to_status = models.CharField(max_length=20, choices=Ticket.Status.choices)
+    created_at = models.DateTimeField(auto_now_add=True)

@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Ticket, TicketMessage
+from .models import Ticket, TicketMessage, TicketStatusEvent
 
 
 class TicketListSerializer(serializers.ModelSerializer):
@@ -46,3 +46,16 @@ class TicketMessageSerializer(serializers.ModelSerializer):
         model = TicketMessage
         fields = ("id", "author_id", "visibility", "body", "created_at")
         read_only_fields = ("id", "author_id", "created_at")
+
+class TicketTransitionSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=Ticket.Status.choices)
+    resolution = serializers.CharField(max_length=5000, required=False)
+
+
+class TicketStatusEventSerializer(serializers.ModelSerializer):
+    actor_id = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = TicketStatusEvent
+        fields = ("id", "actor_id", "from_status", "to_status", "created_at")
+        read_only_fields = fields
