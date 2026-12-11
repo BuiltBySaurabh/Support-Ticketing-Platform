@@ -16,16 +16,21 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import include, path
-from tickets.views import TicketListCreateView
 from accounts.views import current_user
+from tickets.views import TicketDetailView, TicketListCreateView
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api-auth/", include("rest_framework.urls")),
     path("api/v1/me/", current_user, name="current-user"),
     path(
-    "api/v1/organizations/<slug:slug>/tickets/",
-    TicketListCreateView.as_view(),
-    name="ticket-list",
-        ),
+        "api/v1/organizations/<slug:slug>/tickets/",
+        TicketListCreateView.as_view(),
+        name="ticket-list",
+    ),
+    path(
+        "api/v1/organizations/<slug:slug>/tickets/<int:pk>/",
+        TicketDetailView.as_view(),
+        name="ticket-detail",
+    ),
 ]
