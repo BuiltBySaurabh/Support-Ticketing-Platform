@@ -17,7 +17,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import include, path
 from accounts.views import current_user
-from tickets.views import TicketDetailView, TicketListCreateView
+from tickets.views import TicketAssignmentView, TicketDetailView, TicketListCreateView
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -32,5 +32,10 @@ urlpatterns = [
         "api/v1/organizations/<slug:slug>/tickets/<int:pk>/",
         TicketDetailView.as_view(),
         name="ticket-detail",
+    ),
+    path(
+        "api/v1/organizations/<slug:slug>/tickets/<int:pk>/assign/",
+        TicketAssignmentView.as_view(),
+        name="ticket-assign",
     ),
 ]
