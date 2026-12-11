@@ -1,19 +1,23 @@
 from functools import cached_property
 
+from django.db import transaction
 from django.shortcuts import get_object_or_404
+from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.generics import ListCreateAPIView, RetrieveAPIView
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
 from organizations.models import Membership
 
-from .models import Ticket
+from .models import Ticket, TicketMessage
 from .serializers import (
     TicketCreateSerializer,
     TicketDetailSerializer,
     TicketListSerializer,
+    TicketMessageSerializer,
 )
 
 
@@ -93,3 +97,51 @@ class TicketListCreateView(TicketAccessMixin, ListCreateAPIView):
 
 class TicketDetailView(TicketAccessMixin, RetrieveAPIView):
     serializer_class = TicketDetailSerializer
+
+class TicketMessageListCreateView(TicketAccessMixin, ListCreateAPIView):
+    serializer_class = TicketMessageSerializer
+    pagination_class = TicketPagination
+
+    def get_ticket(self, *, lock=False):
+        tickets = super().get_queryset()
+        if lock:
+            tickets = tickets.select_for_update()
+        return get_object_or_404(tickets, pk=self.kwargs["pk"])
+
+    def get_queryset(self):
+        ticket = self.get_ticket()
+        messages = ticket.messages.order_by("created_at", "pk")
+
+        if self.membership.role == Membership.Role.CUSTOMER:
+            messages = messages.filter(visibility=TicketMessage.Visibility.PUBLIC)
+
+        return messages
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        ticket = self.get_ticket(lock=True)
+        if ticket.status not in (Ticket.Status.OPEN, Ticket.Status.IN_PROGRESS):
+            return Response(
+                {"detail": "Only active tickets can receive messages."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        visibility = serializer.validated_data.get(
+            "visibility", TicketMessage.Visibility.PUBLIC
+        )
+
+        if (
+            self.membership.role == Membership.Role.CUSTOMER
+            and visibility == TicketMessage.Visibility.INTERNAL
+        ):
+            raise PermissionDenied("Customers can only post public replies.")
+
+        serializer.save(
+            ticket=ticket,
+            organization_id=ticket.organization_id,
+            author=self.membership,
+            visibility=visibility,
+        )
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
