@@ -7,7 +7,9 @@ from rest_framework.test import APITestCase
 
 from organizations.models import Membership, Organization
 
-from .models import Ticket, TicketMessage
+from .models import Ticket, TicketMessage, TicketStatusEvent
+
+from unittest.mock import patch
 
 
 class TicketModelTests(TestCase):
@@ -661,4 +663,173 @@ class TicketMessageTests(APITestCase):
         response = self.client.post(self.url, {"body": "One more thing."}, format="json")
 
         self.assertEqual(response.status_code, 409)
+        self.assertFalse(self.ticket.messages.exists())
+
+class TicketStatusTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model()
+        northwind = Organization.objects.create(name="Northwind", slug="northwind")
+        contoso = Organization.objects.create(name="Contoso", slug="contoso")
+
+        def make_member(username, organization, role):
+            return Membership.objects.create(
+                user=users.objects.create_user(username=username),
+                organization=organization,
+                role=role,
+            )
+
+        cls.customer = make_member("status-customer", northwind, Membership.Role.CUSTOMER)
+        cls.agent = make_member("status-agent", northwind, Membership.Role.AGENT)
+        cls.other_customer = make_member(
+            "status-other-customer", northwind, Membership.Role.CUSTOMER
+        )
+        cls.outside_agent = make_member("status-outside-agent", contoso, Membership.Role.AGENT)
+        cls.ticket = Ticket.objects.create(
+            organization=northwind,
+            requester=cls.customer,
+            subject="Cannot sign in",
+            description="The sign-in page keeps reloading.",
+        )
+
+    def setUp(self):
+        kwargs = {"slug": self.ticket.organization.slug, "pk": self.ticket.pk}
+        self.transition_url = reverse("ticket-transition", kwargs=kwargs)
+        self.events_url = reverse("ticket-events", kwargs=kwargs)
+
+    def test_start_work_requires_an_active_assignee_and_records_event(self):
+        self.client.force_login(self.agent.user)
+        payload = {"status": "in_progress"}
+
+        response = self.client.post(self.transition_url, payload, format="json")
+
+        self.assertEqual(response.status_code, 409)
+        self.ticket.refresh_from_db()
+        self.assertEqual(self.ticket.status, Ticket.Status.OPEN)
+        self.assertFalse(self.ticket.status_events.exists())
+
+        self.ticket.assignee = self.agent
+        self.ticket.save(update_fields=["assignee"])
+        response = self.client.post(self.transition_url, payload, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        self.ticket.refresh_from_db()
+        self.assertEqual(self.ticket.status, Ticket.Status.IN_PROGRESS)
+        event = self.ticket.status_events.get()
+        self.assertEqual(event.from_status, Ticket.Status.OPEN)
+        self.assertEqual(event.to_status, Ticket.Status.IN_PROGRESS)
+        self.assertEqual(event.actor_id, self.agent.pk)
+
+    def test_resolution_requires_a_message_and_records_it_as_public(self):
+        self.client.force_login(self.agent.user)
+        response = self.client.post(
+            self.transition_url, {"status": "resolved"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("resolution", response.json())
+        self.ticket.refresh_from_db()
+        self.assertEqual(self.ticket.status, Ticket.Status.OPEN)
+        self.assertFalse(self.ticket.status_events.exists())
+        self.assertFalse(self.ticket.messages.exists())
+
+        response = self.client.post(
+            self.transition_url,
+            {"status": "resolved", "resolution": "Sign-in works again."},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.ticket.refresh_from_db()
+        self.assertEqual(self.ticket.status, Ticket.Status.RESOLVED)
+        self.assertEqual(self.ticket.status_events.get().to_status, Ticket.Status.RESOLVED)
+        message = self.ticket.messages.get()
+        self.assertEqual(message.visibility, TicketMessage.Visibility.PUBLIC)
+        self.assertEqual(message.body, "Sign-in works again.")
+        self.assertEqual(message.author_id, self.agent.pk)
+
+    def test_customer_can_reopen_but_cannot_resolve(self):
+        self.client.force_login(self.customer.user)
+        response = self.client.post(
+            self.transition_url,
+            {"status": "resolved", "resolution": "It works."},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(self.ticket.status_events.exists())
+
+        self.ticket.status = Ticket.Status.RESOLVED
+        self.ticket.save(update_fields=["status"])
+        response = self.client.post(self.transition_url, {"status": "open"}, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        event = self.ticket.status_events.get()
+        self.assertEqual(event.from_status, Ticket.Status.RESOLVED)
+        self.assertEqual(event.to_status, Ticket.Status.OPEN)
+        self.assertEqual(event.actor_id, self.customer.pk)
+
+    def test_agent_cannot_close_an_open_ticket(self):
+        self.client.force_login(self.agent.user)
+
+        response = self.client.post(self.transition_url, {"status": "closed"}, format="json")
+
+        self.assertEqual(response.status_code, 409)
+        self.ticket.refresh_from_db()
+        self.assertEqual(self.ticket.status, Ticket.Status.OPEN)
+        self.assertFalse(self.ticket.status_events.exists())
+
+    def test_closed_ticket_cannot_be_reopened(self):
+        self.ticket.status = Ticket.Status.RESOLVED
+        self.ticket.save(update_fields=["status"])
+        self.client.force_login(self.agent.user)
+
+        response = self.client.post(self.transition_url, {"status": "closed"}, format="json")
+        self.assertEqual(response.status_code, 200)
+
+        self.client.force_login(self.customer.user)
+        response = self.client.post(self.transition_url, {"status": "open"}, format="json")
+
+        self.assertEqual(response.status_code, 409)
+        self.ticket.refresh_from_db()
+        self.assertEqual(self.ticket.status, Ticket.Status.CLOSED)
+        self.assertEqual(self.ticket.status_events.get().to_status, Ticket.Status.CLOSED)
+
+    def test_audit_history_is_available_only_to_users_with_ticket_access(self):
+        event = TicketStatusEvent.objects.create(
+            ticket=self.ticket,
+            organization=self.ticket.organization,
+            actor=self.agent,
+            from_status=Ticket.Status.OPEN,
+            to_status=Ticket.Status.IN_PROGRESS,
+        )
+        self.client.force_login(self.customer.user)
+
+        response = self.client.get(self.events_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["id"] for item in response.json()["results"]], [event.pk])
+
+        for membership in (self.other_customer, self.outside_agent):
+            with self.subTest(role=membership.role):
+                self.client.force_login(membership.user)
+                self.assertEqual(self.client.get(self.events_url).status_code, 404)
+
+    def test_failed_audit_write_rolls_back_status_and_public_reply(self):
+        self.client.force_login(self.agent.user)
+
+        with patch(
+            "tickets.views.TicketStatusEvent.objects.create",
+            side_effect=RuntimeError("Simulated audit write failure"),
+        ):
+            with self.assertRaises(RuntimeError):
+                self.client.post(
+                    self.transition_url,
+                    {"status": "resolved", "resolution": "Sign-in works again."},
+                    format="json",
+                )
+
+        self.ticket.refresh_from_db()
+        self.assertEqual(self.ticket.status, Ticket.Status.OPEN)
+        self.assertFalse(self.ticket.status_events.exists())
         self.assertFalse(self.ticket.messages.exists())

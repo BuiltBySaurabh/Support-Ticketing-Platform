@@ -5,20 +5,22 @@ from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.exceptions import PermissionDenied, ValidationError
-from rest_framework.generics import GenericAPIView, ListCreateAPIView, RetrieveAPIView
+from rest_framework.generics import GenericAPIView, ListCreateAPIView, RetrieveAPIView, ListAPIView
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from organizations.models import Membership
 
-from .models import Ticket, TicketMessage
+from .models import Ticket, TicketMessage, TicketStatusEvent
 from .serializers import (
     TicketAssignmentSerializer,
     TicketCreateSerializer,
     TicketDetailSerializer,
     TicketListSerializer,
     TicketMessageSerializer,
+    TicketStatusEventSerializer,
+    TicketTransitionSerializer,
 )
 
 
@@ -200,3 +202,82 @@ class TicketMessageListCreateView(TicketAccessMixin, ListCreateAPIView):
             visibility=visibility,
         )
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+class TicketTransitionView(TicketAccessMixin, GenericAPIView):
+    serializer_class = TicketTransitionSerializer
+    transitions = {
+        Ticket.Status.OPEN: {Ticket.Status.IN_PROGRESS, Ticket.Status.RESOLVED},
+        Ticket.Status.IN_PROGRESS: {Ticket.Status.RESOLVED},
+        Ticket.Status.RESOLVED: {Ticket.Status.OPEN, Ticket.Status.CLOSED},
+    }
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        membership = self.membership
+        ticket = get_object_or_404(
+            self.get_queryset().select_for_update(), pk=kwargs["pk"]
+        )
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        target = serializer.validated_data["status"]
+        resolution = serializer.validated_data.get("resolution")
+
+        if membership.role == Membership.Role.CUSTOMER and target != Ticket.Status.OPEN:
+            raise PermissionDenied("Customers can only reopen their resolved tickets.")
+
+        previous = ticket.status
+        if target not in self.transitions.get(previous, ()):
+            return Response(
+                {"detail": "This status transition is not allowed."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        if target == Ticket.Status.IN_PROGRESS and not Membership.objects.filter(
+            pk=ticket.assignee_id,
+            organization_id=ticket.organization_id,
+            role__in=(Membership.Role.AGENT, Membership.Role.ADMIN),
+            is_active=True,
+            user__is_active=True,
+        ).exists():
+            return Response(
+                {"detail": "Assign the ticket to an active staff member first."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        if target == Ticket.Status.RESOLVED and not resolution:
+            raise ValidationError({"resolution": "Enter a public resolution message."})
+
+        if resolution and target != Ticket.Status.RESOLVED:
+            raise ValidationError({"resolution": "Supply a message only when resolving."})
+
+        ticket.status = target
+        ticket.save(update_fields=["status", "updated_at"])
+
+        if target == Ticket.Status.RESOLVED:
+            TicketMessage.objects.create(
+                ticket=ticket,
+                organization_id=ticket.organization_id,
+                author=membership,
+                visibility=TicketMessage.Visibility.PUBLIC,
+                body=resolution,
+            )
+
+        TicketStatusEvent.objects.create(
+            ticket=ticket,
+            organization_id=ticket.organization_id,
+            actor=membership,
+            from_status=previous,
+            to_status=target,
+        )
+
+        return Response(TicketDetailSerializer(ticket).data)
+
+
+class TicketStatusEventListView(TicketAccessMixin, ListAPIView):
+    serializer_class = TicketStatusEventSerializer
+    pagination_class = TicketPagination
+
+    def get_queryset(self):
+        ticket = get_object_or_404(super().get_queryset(), pk=self.kwargs["pk"])
+        return ticket.status_events.order_by("created_at", "pk")
