@@ -19,11 +19,23 @@ class TicketCreateSerializer(serializers.ModelSerializer):
         read_only_fields = ("id", "status", "priority")
 
 
+class TicketAssignmentSerializer(serializers.Serializer):
+    assignee_id = serializers.IntegerField(min_value=1, required=False)
+
+
 class TicketDetailSerializer(serializers.ModelSerializer):
+    assignee_id = serializers.IntegerField(read_only=True, allow_null=True)
+
     class Meta:
         model = Ticket
         fields = (
-            "id", "subject", "description", "status", "priority",
-            "created_at", "updated_at",
+            "id",
+            "subject",
+            "description",
+            "status",
+            "priority",
+            "assignee_id",
+            "created_at",
+            "updated_at",
         )
         read_only_fields = fields
