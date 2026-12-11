@@ -2,7 +2,7 @@ from functools import cached_property
 
 from django.shortcuts import get_object_or_404
 from rest_framework.authentication import SessionAuthentication
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.generics import ListCreateAPIView, RetrieveAPIView
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
@@ -59,14 +59,35 @@ class TicketListCreateView(TicketAccessMixin, ListCreateAPIView):
         return TicketListSerializer
 
     def create(self, request, *args, **kwargs):
-        if self.membership.role != Membership.Role.CUSTOMER:
-            raise PermissionDenied("Only customers can create tickets on this endpoint.")
+        if self.membership.role not in Membership.Role.values:
+            raise PermissionDenied("This membership cannot create tickets.")
         return super().create(request, *args, **kwargs)
 
     def perform_create(self, serializer):
+        membership = self.membership
+        requester_id = serializer.validated_data.get("requester_id")
+
+        if membership.role == Membership.Role.CUSTOMER:
+            if requester_id is not None:
+                raise ValidationError({"requester_id": "Customers create tickets for themselves."})
+            requester_id = membership.pk
+        else:
+            if requester_id is None:
+                raise ValidationError({"requester_id": "Select a customer membership."})
+            if not Membership.objects.filter(
+                pk=requester_id,
+                organization_id=membership.organization_id,
+                role=Membership.Role.CUSTOMER,
+                is_active=True,
+                user__is_active=True,
+            ).exists():
+                raise ValidationError(
+                    {"requester_id": "Select an active customer in this organization."}
+                )
+
         serializer.save(
-            organization_id=self.membership.organization_id,
-            requester=self.membership,
+            organization_id=membership.organization_id,
+            requester_id=requester_id,
         )
 
 

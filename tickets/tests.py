@@ -208,12 +208,85 @@ class TicketCreateTests(APITestCase):
         self.assertEqual(response.status_code, 404)
         self.assertFalse(Ticket.objects.exists())
 
-    def test_agent_cannot_create_customer_ticket(self):
+    def test_staff_must_supply_a_requester(self):
         self.client.force_login(self.agent)
 
         response = self.client.post(self.url, self.payload, format="json")
 
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("requester_id", response.json())
+        self.assertFalse(Ticket.objects.exists())
+
+    def test_staff_can_create_ticket_for_an_active_customer(self):
+        admin = get_user_model().objects.create_user(username="create-admin")
+        Membership.objects.create(
+            user=admin, organization=self.northwind, role=Membership.Role.ADMIN
+        )
+
+        for staff in (self.agent, admin):
+            with self.subTest(username=staff.username):
+                self.client.force_login(staff)
+                response = self.client.post(
+                    self.url,
+                    {**self.payload, "requester_id": self.customer_membership.pk},
+                    format="json",
+                )
+
+                self.assertEqual(response.status_code, 201)
+                ticket = Ticket.objects.get(pk=response.json()["id"])
+                self.assertEqual(ticket.requester_id, self.customer_membership.pk)
+                self.assertEqual(ticket.organization_id, self.northwind.pk)
+                self.assertIsNone(ticket.assignee_id)
+
+    def test_staff_cannot_select_an_ineligible_requester(self):
+        users = get_user_model()
+        external = Membership.objects.create(
+            user=self.customer, organization=self.contoso, role=Membership.Role.CUSTOMER
+        )
+        inactive_membership = Membership.objects.create(
+            user=users.objects.create_user(username="create-inactive-membership"),
+            organization=self.northwind,
+            role=Membership.Role.CUSTOMER,
+            is_active=False,
+        )
+        inactive_user = Membership.objects.create(
+            user=users.objects.create_user(username="create-inactive-user", is_active=False),
+            organization=self.northwind,
+            role=Membership.Role.CUSTOMER,
+        )
+        self.client.force_login(self.agent)
+
+        for requester in (external, self.agent_membership, inactive_membership, inactive_user):
+            with self.subTest(requester_id=requester.pk):
+                response = self.client.post(
+                    self.url,
+                    {**self.payload, "requester_id": requester.pk},
+                    format="json",
+                )
+
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    response.json()["requester_id"],
+                    "Select an active customer in this organization.",
+                )
+                self.assertFalse(Ticket.objects.exists())
+
+    def test_customer_cannot_select_another_requester(self):
+        other_customer = Membership.objects.create(
+            user=get_user_model().objects.create_user(username="create-other-customer"),
+            organization=self.northwind,
+            role=Membership.Role.CUSTOMER,
+        )
+        self.client.force_login(self.customer)
+
+        response = self.client.post(
+            self.url,
+            {**self.payload, "requester_id": other_customer.pk},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("requester_id", response.json())
         self.assertFalse(Ticket.objects.exists())
 
     def test_blank_subject_is_rejected(self):
