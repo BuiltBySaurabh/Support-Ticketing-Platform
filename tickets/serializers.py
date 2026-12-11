@@ -11,9 +11,11 @@ class TicketListSerializer(serializers.ModelSerializer):
 
 
 class TicketCreateSerializer(serializers.ModelSerializer):
+    requester_id = serializers.IntegerField(min_value=1, required=False, write_only=True)
+
     class Meta:
         model = Ticket
-        fields = ("id", "subject", "description", "status", "priority")
+        fields = ("id", "subject", "description", "status", "priority", "requester_id")
         read_only_fields = ("id", "status", "priority")
 
 
