@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Ticket
+from .models import Ticket, TicketMessage
 
 
 class TicketListSerializer(serializers.ModelSerializer):
@@ -39,3 +39,10 @@ class TicketDetailSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = fields
+class TicketMessageSerializer(serializers.ModelSerializer):
+    author_id = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = TicketMessage
+        fields = ("id", "author_id", "visibility", "body", "created_at")
+        read_only_fields = ("id", "author_id", "created_at")

@@ -38,6 +38,13 @@ class Ticket(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["id", "organization"],
+                name="unique_ticket_id_organization",
+            ),
+        ]
 
     def clean(self):
         super().clean()
@@ -58,3 +65,21 @@ class Ticket(models.Model):
 
     def __str__(self):
         return self.subject
+
+class TicketMessage(models.Model):
+    class Visibility(models.TextChoices):
+        PUBLIC = "public", "Public reply"
+        INTERNAL = "internal", "Internal note"
+
+    ticket = models.ForeignKey(
+        Ticket, on_delete=models.PROTECT, related_name="messages"
+    )
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.PROTECT
+    )
+    author = models.ForeignKey(Membership, on_delete=models.PROTECT)
+    visibility = models.CharField(
+        max_length=10, choices=Visibility.choices, default=Visibility.PUBLIC
+    )
+    body = models.TextField(max_length=5000)
+    created_at = models.DateTimeField(auto_now_add=True)

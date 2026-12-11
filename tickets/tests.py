@@ -7,7 +7,7 @@ from rest_framework.test import APITestCase
 
 from organizations.models import Membership, Organization
 
-from .models import Ticket
+from .models import Ticket, TicketMessage
 
 
 class TicketModelTests(TestCase):
@@ -530,3 +530,135 @@ class TicketAssignmentTests(APITestCase):
                 self.assertEqual(response.status_code, 409)
                 self.ticket.refresh_from_db()
                 self.assertIsNone(self.ticket.assignee_id)
+
+
+class TicketMessageTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        northwind = Organization.objects.create(name="Northwind", slug="northwind")
+        contoso = Organization.objects.create(name="Contoso", slug="contoso")
+        users = get_user_model()
+
+        cls.customer = Membership.objects.create(
+            organization=northwind,
+            user=users.objects.create_user(username="message-customer"),
+            role=Membership.Role.CUSTOMER,
+        )
+        cls.agent = Membership.objects.create(
+            organization=northwind,
+            user=users.objects.create_user(username="message-agent"),
+            role=Membership.Role.AGENT,
+        )
+        cls.other_customer = Membership.objects.create(
+            organization=northwind,
+            user=users.objects.create_user(username="message-other-customer"),
+            role=Membership.Role.CUSTOMER,
+        )
+        cls.outside_agent = Membership.objects.create(
+            organization=contoso,
+            user=users.objects.create_user(username="message-outside-agent"),
+            role=Membership.Role.AGENT,
+        )
+        cls.ticket = Ticket.objects.create(
+            organization=northwind,
+            requester=cls.customer,
+            subject="Cannot sign in",
+            description="The sign-in page keeps reloading.",
+        )
+
+    def setUp(self):
+        self.url = reverse(
+            "ticket-messages",
+            kwargs={"slug": self.ticket.organization.slug, "pk": self.ticket.pk},
+        )
+
+    def test_customer_reply_is_public_by_default(self):
+        self.client.force_login(self.customer.user)
+
+        response = self.client.post(self.url, {"body": "I can reproduce it."}, format="json")
+
+        self.assertEqual(response.status_code, 201)
+        message = TicketMessage.objects.get(pk=response.json()["id"])
+        self.assertEqual(message.visibility, TicketMessage.Visibility.PUBLIC)
+        self.assertEqual(message.author_id, self.customer.pk)
+        self.assertEqual(message.ticket_id, self.ticket.pk)
+
+    def test_agent_can_add_an_internal_note(self):
+        self.client.force_login(self.agent.user)
+
+        response = self.client.post(
+            self.url,
+            {"body": "Check the sign-in logs.", "visibility": "internal"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        message = TicketMessage.objects.get(pk=response.json()["id"])
+        self.assertEqual(message.visibility, TicketMessage.Visibility.INTERNAL)
+        self.assertEqual(message.author_id, self.agent.pk)
+
+    def test_customer_list_hides_internal_notes_and_their_count(self):
+        public = TicketMessage.objects.create(
+            ticket=self.ticket,
+            organization=self.ticket.organization,
+            author=self.customer,
+            body="The issue is still happening.",
+        )
+        internal = TicketMessage.objects.create(
+            ticket=self.ticket,
+            organization=self.ticket.organization,
+            author=self.agent,
+            visibility=TicketMessage.Visibility.INTERNAL,
+            body="Check the sign-in logs.",
+        )
+
+        for membership, expected_ids in (
+            (self.customer, [public.pk]),
+            (self.agent, [public.pk, internal.pk]),
+        ):
+            with self.subTest(role=membership.role):
+                self.client.force_login(membership.user)
+                response = self.client.get(self.url)
+
+                self.assertEqual(response.status_code, 200)
+                payload = response.json()
+                self.assertEqual(payload["count"], len(expected_ids))
+                self.assertEqual(
+                    [message["id"] for message in payload["results"]],
+                    expected_ids,
+                )
+
+    def test_customer_cannot_add_an_internal_note(self):
+        self.client.force_login(self.customer.user)
+
+        response = self.client.post(
+            self.url,
+            {"body": "Attempted internal note.", "visibility": "internal"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(self.ticket.messages.exists())
+
+    def test_users_without_ticket_access_cannot_read_or_post_messages(self):
+        for membership in (self.other_customer, self.outside_agent):
+            with self.subTest(role=membership.role):
+                self.client.force_login(membership.user)
+
+                self.assertEqual(self.client.get(self.url).status_code, 404)
+                response = self.client.post(
+                    self.url, {"body": "Attempted reply."}, format="json"
+                )
+                self.assertEqual(response.status_code, 404)
+
+        self.assertFalse(self.ticket.messages.exists())
+
+    def test_closed_ticket_cannot_receive_a_reply(self):
+        self.ticket.status = Ticket.Status.CLOSED
+        self.ticket.save(update_fields=["status"])
+        self.client.force_login(self.customer.user)
+
+        response = self.client.post(self.url, {"body": "One more thing."}, format="json")
+
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(self.ticket.messages.exists())
