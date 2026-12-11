@@ -3,24 +3,27 @@ from functools import cached_property
 from django.shortcuts import get_object_or_404
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.generics import ListCreateAPIView
+from rest_framework.generics import ListCreateAPIView, RetrieveAPIView
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 
 from organizations.models import Membership
 
 from .models import Ticket
-from .serializers import TicketCreateSerializer, TicketListSerializer
+from .serializers import (
+    TicketCreateSerializer,
+    TicketDetailSerializer,
+    TicketListSerializer,
+)
 
 
 class TicketPagination(PageNumberPagination):
     page_size = 20
 
 
-class TicketListCreateView(ListCreateAPIView):
+class TicketAccessMixin:
     authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
-    pagination_class = TicketPagination
 
     @cached_property
     def membership(self):
@@ -31,11 +34,6 @@ class TicketListCreateView(ListCreateAPIView):
             organization__is_active=True,
             is_active=True,
         )
-
-    def get_serializer_class(self):
-        if self.request.method == "POST":
-            return TicketCreateSerializer
-        return TicketListSerializer
 
     def get_queryset(self):
         membership = self.membership
@@ -51,6 +49,15 @@ class TicketListCreateView(ListCreateAPIView):
 
         raise PermissionDenied("This membership cannot view tickets.")
 
+
+class TicketListCreateView(TicketAccessMixin, ListCreateAPIView):
+    pagination_class = TicketPagination
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return TicketCreateSerializer
+        return TicketListSerializer
+
     def create(self, request, *args, **kwargs):
         if self.membership.role != Membership.Role.CUSTOMER:
             raise PermissionDenied("Only customers can create tickets on this endpoint.")
@@ -61,3 +68,7 @@ class TicketListCreateView(ListCreateAPIView):
             organization_id=self.membership.organization_id,
             requester=self.membership,
         )
+
+
+class TicketDetailView(TicketAccessMixin, RetrieveAPIView):
+    serializer_class = TicketDetailSerializer

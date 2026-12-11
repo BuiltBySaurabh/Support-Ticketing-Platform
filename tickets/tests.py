@@ -225,3 +225,78 @@ class TicketCreateTests(APITestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("subject", response.json())
         self.assertFalse(Ticket.objects.exists())
+
+
+class TicketDetailTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model()
+        cls.customer = users.objects.create_user(username="detail-customer")
+        cls.other_customer = users.objects.create_user(username="detail-other-customer")
+        cls.agent = users.objects.create_user(username="detail-agent")
+        cls.other_agent = users.objects.create_user(username="detail-other-agent")
+        cls.northwind = Organization.objects.create(name="Northwind", slug="northwind")
+        cls.contoso = Organization.objects.create(name="Contoso", slug="contoso")
+
+        requester = Membership.objects.create(
+            user=cls.customer, organization=cls.northwind, role=Membership.Role.CUSTOMER
+        )
+        Membership.objects.create(
+            user=cls.other_customer,
+            organization=cls.northwind,
+            role=Membership.Role.CUSTOMER,
+        )
+        Membership.objects.create(
+            user=cls.agent, organization=cls.northwind, role=Membership.Role.AGENT
+        )
+        Membership.objects.create(
+            user=cls.other_agent, organization=cls.contoso, role=Membership.Role.AGENT
+        )
+        cls.ticket = Ticket.objects.create(
+            organization=cls.northwind,
+            requester=requester,
+            subject="Cannot sign in",
+            description="The sign-in form keeps reloading.",
+        )
+
+    def ticket_url(self, organization):
+        return reverse(
+            "ticket-detail", kwargs={"slug": organization.slug, "pk": self.ticket.pk}
+        )
+
+    def test_customer_can_read_their_own_ticket(self):
+        self.client.force_login(self.customer)
+
+        response = self.client.get(self.ticket_url(self.northwind))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["id"], self.ticket.pk)
+        self.assertEqual(response.json()["description"], self.ticket.description)
+
+    def test_other_customer_in_same_organization_gets_404(self):
+        self.client.force_login(self.other_customer)
+
+        response = self.client.get(self.ticket_url(self.northwind))
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_agent_can_read_a_ticket_in_their_organization(self):
+        self.client.force_login(self.agent)
+
+        response = self.client.get(self.ticket_url(self.northwind))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["id"], self.ticket.pk)
+
+    def test_agent_cannot_read_ticket_from_another_organization(self):
+        self.client.force_login(self.other_agent)
+
+        for organization in (self.northwind, self.contoso):
+            with self.subTest(slug=organization.slug):
+                response = self.client.get(self.ticket_url(organization))
+                self.assertEqual(response.status_code, 404)
+
+    def test_signed_out_request_is_denied(self):
+        response = self.client.get(self.ticket_url(self.northwind))
+
+        self.assertEqual(response.status_code, 403)
