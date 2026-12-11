@@ -5,7 +5,7 @@ from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.exceptions import PermissionDenied, ValidationError
-from rest_framework.generics import ListCreateAPIView, RetrieveAPIView
+from rest_framework.generics import GenericAPIView, ListCreateAPIView, RetrieveAPIView
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -14,6 +14,7 @@ from organizations.models import Membership
 
 from .models import Ticket, TicketMessage
 from .serializers import (
+    TicketAssignmentSerializer,
     TicketCreateSerializer,
     TicketDetailSerializer,
     TicketListSerializer,
@@ -97,6 +98,60 @@ class TicketListCreateView(TicketAccessMixin, ListCreateAPIView):
 
 class TicketDetailView(TicketAccessMixin, RetrieveAPIView):
     serializer_class = TicketDetailSerializer
+
+
+class TicketAssignmentView(TicketAccessMixin, GenericAPIView):
+    serializer_class = TicketAssignmentSerializer
+
+    def get_queryset(self):
+        return super().get_queryset().select_for_update()
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        membership = self.membership
+        if membership.role not in (Membership.Role.AGENT, Membership.Role.ADMIN):
+            raise PermissionDenied("Only staff can assign tickets.")
+
+        ticket = self.get_object()
+        if ticket.status not in (Ticket.Status.OPEN, Ticket.Status.IN_PROGRESS):
+            return Response(
+                {"detail": "Only open or in-progress tickets can be assigned."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        assignee_id = serializer.validated_data.get("assignee_id")
+
+        if membership.role == Membership.Role.AGENT:
+            if assignee_id is not None and assignee_id != membership.pk:
+                raise PermissionDenied("Agents can only claim tickets for themselves.")
+            if ticket.assignee_id not in (None, membership.pk):
+                return Response(
+                    {"detail": "This ticket is already assigned to someone else."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            assignee_id = membership.pk
+        else:
+            if assignee_id is None:
+                raise ValidationError({"assignee_id": "Select a staff membership."})
+            if not Membership.objects.filter(
+                pk=assignee_id,
+                organization_id=membership.organization_id,
+                role__in=(Membership.Role.AGENT, Membership.Role.ADMIN),
+                is_active=True,
+                user__is_active=True,
+            ).exists():
+                raise ValidationError(
+                    {"assignee_id": "Select an active staff member in this organization."}
+                )
+
+        if ticket.assignee_id != assignee_id:
+            ticket.assignee_id = assignee_id
+            ticket.save(update_fields=["assignee", "updated_at"])
+
+        return Response(TicketDetailSerializer(ticket).data)
+
 
 class TicketMessageListCreateView(TicketAccessMixin, ListCreateAPIView):
     serializer_class = TicketMessageSerializer

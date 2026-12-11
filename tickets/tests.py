@@ -374,6 +374,164 @@ class TicketDetailTests(APITestCase):
 
         self.assertEqual(response.status_code, 403)
 
+
+class TicketAssignmentTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model()
+        cls.northwind = Organization.objects.create(name="Northwind", slug="northwind")
+        cls.contoso = Organization.objects.create(name="Contoso", slug="contoso")
+
+        cls.customer = Membership.objects.create(
+            user=users.objects.create_user(username="assignment-customer"),
+            organization=cls.northwind,
+            role=Membership.Role.CUSTOMER,
+        )
+        cls.agent = Membership.objects.create(
+            user=users.objects.create_user(username="assignment-agent"),
+            organization=cls.northwind,
+            role=Membership.Role.AGENT,
+        )
+        cls.second_agent = Membership.objects.create(
+            user=users.objects.create_user(username="assignment-second-agent"),
+            organization=cls.northwind,
+            role=Membership.Role.AGENT,
+        )
+        cls.admin = Membership.objects.create(
+            user=users.objects.create_user(username="assignment-admin"),
+            organization=cls.northwind,
+            role=Membership.Role.ADMIN,
+        )
+        cls.external_agent = Membership.objects.create(
+            user=users.objects.create_user(username="assignment-external-agent"),
+            organization=cls.contoso,
+            role=Membership.Role.AGENT,
+        )
+        cls.ticket = Ticket.objects.create(
+            organization=cls.northwind,
+            requester=cls.customer,
+            subject="Cannot sign in",
+            description="The login page keeps reloading.",
+        )
+
+    def setUp(self):
+        self.url = reverse(
+            "ticket-assign", kwargs={"slug": self.northwind.slug, "pk": self.ticket.pk}
+        )
+
+    def test_agent_can_claim_for_themselves_and_retry(self):
+        self.client.force_login(self.agent.user)
+
+        for _ in range(2):
+            response = self.client.post(self.url, {}, format="json")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["assignee_id"], self.agent.pk)
+
+        self.ticket.refresh_from_db()
+        self.assertEqual(self.ticket.assignee_id, self.agent.pk)
+        self.assertEqual(self.ticket.status, Ticket.Status.OPEN)
+
+    def test_agent_cannot_take_over_an_assigned_ticket(self):
+        self.ticket.assignee = self.second_agent
+        self.ticket.save(update_fields=["assignee"])
+        self.client.force_login(self.agent.user)
+
+        response = self.client.post(self.url, {}, format="json")
+
+        self.assertEqual(response.status_code, 409)
+        self.ticket.refresh_from_db()
+        self.assertEqual(self.ticket.assignee_id, self.second_agent.pk)
+
+    def test_agent_cannot_assign_to_another_staff_member(self):
+        self.client.force_login(self.agent.user)
+
+        response = self.client.post(
+            self.url, {"assignee_id": self.second_agent.pk}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.ticket.refresh_from_db()
+        self.assertIsNone(self.ticket.assignee_id)
+
+    def test_admin_can_assign_and_reassign(self):
+        self.client.force_login(self.admin.user)
+
+        for assignee in (self.agent, self.second_agent):
+            with self.subTest(assignee=assignee.pk):
+                response = self.client.post(
+                    self.url, {"assignee_id": assignee.pk}, format="json"
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["assignee_id"], assignee.pk)
+                self.ticket.refresh_from_db()
+                self.assertEqual(self.ticket.assignee_id, assignee.pk)
+
+        detail_url = reverse(
+            "ticket-detail", kwargs={"slug": self.northwind.slug, "pk": self.ticket.pk}
+        )
+        self.assertEqual(self.client.get(detail_url).json()["assignee_id"], self.second_agent.pk)
+
+    def test_admin_must_supply_an_assignee(self):
+        self.client.force_login(self.admin.user)
+
+        response = self.client.post(self.url, {}, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("assignee_id", response.json())
+
+    def test_admin_cannot_assign_to_an_ineligible_membership(self):
+        self.second_agent.is_active = False
+        self.second_agent.save(update_fields=["is_active"])
+        inactive_account = self.agent.user
+        inactive_account.is_active = False
+        inactive_account.save(update_fields=["is_active"])
+        self.client.force_login(self.admin.user)
+
+        for assignee in (self.external_agent, self.customer, self.second_agent, self.agent):
+            with self.subTest(assignee=assignee.pk):
+                response = self.client.post(
+                    self.url, {"assignee_id": assignee.pk}, format="json"
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("assignee_id", response.json())
+                self.ticket.refresh_from_db()
+                self.assertIsNone(self.ticket.assignee_id)
+
+    def test_customer_cannot_assign_their_own_ticket(self):
+        self.client.force_login(self.customer.user)
+
+        response = self.client.post(self.url, {}, format="json")
+
+        self.assertEqual(response.status_code, 403)
+        self.ticket.refresh_from_db()
+        self.assertIsNone(self.ticket.assignee_id)
+
+    def test_agent_cannot_assign_a_ticket_in_another_organization(self):
+        self.client.force_login(self.external_agent.user)
+
+        for organization in (self.northwind, self.contoso):
+            with self.subTest(slug=organization.slug):
+                url = reverse(
+                    "ticket-assign", kwargs={"slug": organization.slug, "pk": self.ticket.pk}
+                )
+                self.assertEqual(self.client.post(url, {}, format="json").status_code, 404)
+
+        self.ticket.refresh_from_db()
+        self.assertIsNone(self.ticket.assignee_id)
+
+    def test_resolved_or_closed_ticket_cannot_be_assigned(self):
+        self.client.force_login(self.agent.user)
+
+        for status in (Ticket.Status.RESOLVED, Ticket.Status.CLOSED):
+            with self.subTest(status=status):
+                self.ticket.status = status
+                self.ticket.save(update_fields=["status"])
+                response = self.client.post(self.url, {}, format="json")
+                self.assertEqual(response.status_code, 409)
+                self.ticket.refresh_from_db()
+                self.assertIsNone(self.ticket.assignee_id)
+
+
 class TicketMessageTests(APITestCase):
     @classmethod
     def setUpTestData(cls):
