@@ -12,7 +12,7 @@ from rest_framework.response import Response
 
 from organizations.models import Membership
 
-from .models import Ticket, TicketMessage, TicketStatusEvent
+from .models import Ticket, TicketMessage, TicketStatusEvent, SLABreach
 from .serializers import (
     TicketAssignmentSerializer,
     TicketCreateSerializer,
@@ -21,8 +21,10 @@ from .serializers import (
     TicketMessageSerializer,
     TicketStatusEventSerializer,
     TicketTransitionSerializer,
+    SLABreachSerializer,
 )
 
+from .sla import end_sla_cycle, record_first_staff_response, start_sla_cycle
 
 class TicketPagination(PageNumberPagination):
     page_size = 20
@@ -70,6 +72,7 @@ class TicketListCreateView(TicketAccessMixin, ListCreateAPIView):
             raise PermissionDenied("This membership cannot create tickets.")
         return super().create(request, *args, **kwargs)
 
+    @transaction.atomic
     def perform_create(self, serializer):
         membership = self.membership
         requester_id = serializer.validated_data.get("requester_id")
@@ -92,10 +95,11 @@ class TicketListCreateView(TicketAccessMixin, ListCreateAPIView):
                     {"requester_id": "Select an active customer in this organization."}
                 )
 
-        serializer.save(
+        ticket = serializer.save(
             organization_id=membership.organization_id,
             requester_id=requester_id,
         )
+        start_sla_cycle(ticket, started_at=ticket.created_at)
 
 
 class TicketDetailView(TicketAccessMixin, RetrieveAPIView):
@@ -195,12 +199,13 @@ class TicketMessageListCreateView(TicketAccessMixin, ListCreateAPIView):
         ):
             raise PermissionDenied("Customers can only post public replies.")
 
-        serializer.save(
+        message = serializer.save(
             ticket=ticket,
             organization_id=ticket.organization_id,
             author=self.membership,
             visibility=visibility,
         )
+        record_first_staff_response(message)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 class TicketTransitionView(TicketAccessMixin, GenericAPIView):
@@ -255,21 +260,26 @@ class TicketTransitionView(TicketAccessMixin, GenericAPIView):
         ticket.save(update_fields=["status", "updated_at"])
 
         if target == Ticket.Status.RESOLVED:
-            TicketMessage.objects.create(
+            message = TicketMessage.objects.create(
                 ticket=ticket,
                 organization_id=ticket.organization_id,
                 author=membership,
                 visibility=TicketMessage.Visibility.PUBLIC,
                 body=resolution,
             )
+            record_first_staff_response(message)
+            end_sla_cycle(ticket, resolved_at=message.created_at)
 
-        TicketStatusEvent.objects.create(
+        event = TicketStatusEvent.objects.create(
             ticket=ticket,
             organization_id=ticket.organization_id,
             actor=membership,
             from_status=previous,
             to_status=target,
         )
+
+        if target == Ticket.Status.OPEN:
+            start_sla_cycle(ticket, started_at=event.created_at)
 
         return Response(TicketDetailSerializer(ticket).data)
 
@@ -281,3 +291,20 @@ class TicketStatusEventListView(TicketAccessMixin, ListAPIView):
     def get_queryset(self):
         ticket = get_object_or_404(super().get_queryset(), pk=self.kwargs["pk"])
         return ticket.status_events.order_by("created_at", "pk")
+
+class SLABreachListView(TicketAccessMixin, ListAPIView):
+    serializer_class = SLABreachSerializer
+    pagination_class = TicketPagination
+
+    def get_queryset(self):
+        membership = self.membership
+        if membership.role != Membership.Role.ADMIN:
+            raise PermissionDenied("Only tenant administrators can view SLA breaches.")
+
+        return (
+            SLABreach.objects.filter(
+                cycle__ticket__organization_id=membership.organization_id
+            )
+            .select_related("cycle")
+            .order_by("-detected_at", "-pk")
+        )

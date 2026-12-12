@@ -1,15 +1,18 @@
+from datetime import timedelta
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.db import IntegrityError, transaction
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from organizations.models import Membership, Organization
 
-from .models import Ticket, TicketMessage, TicketStatusEvent
-
-from unittest.mock import patch
+from .models import SLABreach, Ticket, TicketMessage, TicketStatusEvent
+from .sla import scan_sla_breaches, start_sla_cycle
 
 
 class TicketModelTests(TestCase):
@@ -200,6 +203,27 @@ class TicketCreateTests(APITestCase):
         self.assertIsNone(ticket.assignee_id)
         self.assertEqual(ticket.status, Ticket.Status.OPEN)
         self.assertEqual(ticket.priority, Ticket.Priority.NORMAL)
+
+        cycle = ticket.sla_cycles.get()
+        self.assertEqual(cycle.started_at, ticket.created_at)
+        self.assertEqual(
+            cycle.first_response_due_at, ticket.created_at + timedelta(hours=4)
+        )
+        self.assertEqual(
+            cycle.resolution_due_at, ticket.created_at + timedelta(hours=24)
+        )
+
+    def test_ticket_creation_rolls_back_if_sla_cycle_creation_fails(self):
+        self.client.force_login(self.customer)
+
+        with patch(
+            "tickets.views.start_sla_cycle",
+            side_effect=RuntimeError("Simulated SLA cycle failure"),
+        ):
+            with self.assertRaises(RuntimeError):
+                self.client.post(self.url, self.payload, format="json")
+
+        self.assertFalse(Ticket.objects.exists())
 
     def test_customer_cannot_create_ticket_in_another_organization(self):
         self.client.force_login(self.customer)
@@ -665,6 +689,35 @@ class TicketMessageTests(APITestCase):
         self.assertEqual(response.status_code, 409)
         self.assertFalse(self.ticket.messages.exists())
 
+    def test_only_the_first_public_staff_reply_satisfies_the_sla(self):
+        cycle = start_sla_cycle(self.ticket, started_at=self.ticket.created_at)
+
+        for membership, visibility in (
+            (self.customer, "public"),
+            (self.agent, "internal"),
+        ):
+            with self.subTest(role=membership.role, visibility=visibility):
+                self.client.force_login(membership.user)
+                response = self.client.post(
+                    self.url, {"body": "Update", "visibility": visibility}, format="json"
+                )
+                self.assertEqual(response.status_code, 201)
+                cycle.refresh_from_db()
+                self.assertIsNone(cycle.first_response_at)
+
+        self.client.force_login(self.agent.user)
+        first_reply = self.client.post(self.url, {"body": "I can help."}, format="json")
+        self.assertEqual(first_reply.status_code, 201)
+        first_message = TicketMessage.objects.get(pk=first_reply.json()["id"])
+
+        follow_up = self.client.post(
+            self.url, {"body": "Still investigating."}, format="json"
+        )
+        self.assertEqual(follow_up.status_code, 201)
+        cycle.refresh_from_db()
+        self.assertEqual(cycle.first_response_at, first_message.created_at)
+
+
 class TicketStatusTests(APITestCase):
     @classmethod
     def setUpTestData(cls):
@@ -833,3 +886,145 @@ class TicketStatusTests(APITestCase):
         self.assertEqual(self.ticket.status, Ticket.Status.OPEN)
         self.assertFalse(self.ticket.status_events.exists())
         self.assertFalse(self.ticket.messages.exists())
+
+    def test_resolution_ends_cycle_and_reopen_uses_current_policy(self):
+        original = start_sla_cycle(self.ticket, started_at=self.ticket.created_at)
+        original_deadline = original.resolution_due_at
+        self.client.force_login(self.agent.user)
+
+        response = self.client.post(
+            self.transition_url,
+            {"status": "resolved", "resolution": "Sign-in works again."},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        original.refresh_from_db()
+        resolved_at = self.ticket.messages.get().created_at
+        self.assertEqual(original.first_response_at, resolved_at)
+        self.assertEqual(original.ended_at, resolved_at)
+
+        policy = original.policy
+        policy.resolution_minutes = 48 * 60
+        policy.save(update_fields=["resolution_minutes"])
+
+        self.client.force_login(self.customer.user)
+        response = self.client.post(self.transition_url, {"status": "open"}, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        new_cycle = self.ticket.sla_cycles.get(ended_at__isnull=True)
+        original.refresh_from_db()
+        self.assertNotEqual(new_cycle.pk, original.pk)
+        self.assertIsNone(new_cycle.first_response_at)
+        self.assertEqual(original.resolution_due_at, original_deadline)
+        self.assertEqual(
+            new_cycle.resolution_due_at, new_cycle.started_at + timedelta(hours=48)
+        )
+
+
+class SLABreachTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        organization = Organization.objects.create(name="Northwind", slug="northwind")
+        requester = Membership.objects.create(
+            organization=organization,
+            user=get_user_model().objects.create_user(username="sla-customer"),
+            role=Membership.Role.CUSTOMER,
+        )
+        ticket = Ticket.objects.create(
+            organization=organization,
+            requester=requester,
+            subject="Cannot sign in",
+            description="The login page keeps reloading.",
+        )
+        cls.cycle = start_sla_cycle(ticket, started_at=timezone.now())
+
+    def test_pending_response_is_overdue_only_after_the_deadline(self):
+        deadline = self.cycle.first_response_due_at
+        self.assertEqual(scan_sla_breaches(observed_at=deadline), 0)
+
+        observed_at = deadline + timedelta(seconds=1)
+        self.assertEqual(scan_sla_breaches(observed_at=observed_at), 1)
+        self.assertEqual(scan_sla_breaches(observed_at=observed_at), 0)
+
+        breach = self.cycle.breaches.get()
+        self.assertEqual(breach.kind, SLABreach.Kind.FIRST_RESPONSE)
+        self.assertEqual(breach.deadline, deadline)
+        self.assertEqual(breach.detected_at, observed_at)
+
+    def test_work_completed_at_the_deadline_is_on_time(self):
+        self.cycle.first_response_at = self.cycle.first_response_due_at
+        self.cycle.ended_at = self.cycle.resolution_due_at
+        self.cycle.save(update_fields=["first_response_at", "ended_at"])
+
+        observed_at = self.cycle.ended_at + timedelta(minutes=1)
+        self.assertEqual(scan_sla_breaches(observed_at=observed_at), 0)
+
+    def test_scan_catches_late_completion_after_the_cycle_ended(self):
+        self.cycle.first_response_at = (
+            self.cycle.first_response_due_at + timedelta(minutes=1)
+        )
+        self.cycle.ended_at = self.cycle.resolution_due_at + timedelta(minutes=1)
+        self.cycle.save(update_fields=["first_response_at", "ended_at"])
+
+        observed_at = self.cycle.ended_at + timedelta(minutes=1)
+        self.assertEqual(scan_sla_breaches(observed_at=observed_at), 2)
+        self.assertCountEqual(
+            self.cycle.breaches.values_list("kind", flat=True),
+            [SLABreach.Kind.FIRST_RESPONSE, SLABreach.Kind.RESOLUTION],
+        )
+    def test_admin_sees_only_their_organizations_breaches(self):
+        northwind = self.cycle.ticket.organization
+        admin = get_user_model().objects.create_user(username="sla-northwind-admin")
+        Membership.objects.create(
+            user=admin, organization=northwind, role=Membership.Role.ADMIN
+        )
+
+        contoso = Organization.objects.create(name="Contoso", slug="contoso")
+        other_requester = Membership.objects.create(
+            user=self.cycle.ticket.requester.user,
+            organization=contoso,
+            role=Membership.Role.CUSTOMER,
+        )
+        other_ticket = Ticket.objects.create(
+            organization=contoso,
+            requester=other_requester,
+            subject="Contoso ticket",
+            description="A ticket in another organization.",
+        )
+        start_sla_cycle(other_ticket, started_at=self.cycle.started_at)
+        scan_sla_breaches(
+            observed_at=self.cycle.first_response_due_at + timedelta(seconds=1)
+        )
+        expected_breach = self.cycle.breaches.get()
+
+        self.client.force_login(admin)
+        url = reverse("sla-breaches", kwargs={"slug": northwind.slug})
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["count"], 1)
+        self.assertEqual(
+            [item["id"] for item in response.json()["results"]],
+            [expected_breach.pk],
+        )
+
+    def test_queue_denies_agents_and_admins_from_other_organizations(self):
+        northwind = self.cycle.ticket.organization
+        contoso = Organization.objects.create(name="Contoso", slug="contoso")
+        users = get_user_model()
+        agent = users.objects.create_user(username="sla-northwind-agent")
+        outside_admin = users.objects.create_user(username="sla-contoso-admin")
+        Membership.objects.create(
+            user=agent, organization=northwind, role=Membership.Role.AGENT
+        )
+        Membership.objects.create(
+            user=outside_admin, organization=contoso, role=Membership.Role.ADMIN
+        )
+        url = reverse("sla-breaches", kwargs={"slug": northwind.slug})
+
+        self.client.force_login(agent)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+        self.client.force_login(outside_admin)
+        self.assertEqual(self.client.get(url).status_code, 404)

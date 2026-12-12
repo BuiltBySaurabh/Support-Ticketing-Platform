@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Ticket, TicketMessage, TicketStatusEvent
+from .models import Ticket, TicketMessage, TicketStatusEvent, SLABreach
 
 
 class TicketListSerializer(serializers.ModelSerializer):
@@ -58,4 +58,12 @@ class TicketStatusEventSerializer(serializers.ModelSerializer):
     class Meta:
         model = TicketStatusEvent
         fields = ("id", "actor_id", "from_status", "to_status", "created_at")
+        read_only_fields = fields
+
+class SLABreachSerializer(serializers.ModelSerializer):
+    ticket_id = serializers.IntegerField(source="cycle.ticket_id", read_only=True)
+
+    class Meta:
+        model = SLABreach
+        fields = ("id", "ticket_id", "kind", "deadline", "detected_at")
         read_only_fields = fields

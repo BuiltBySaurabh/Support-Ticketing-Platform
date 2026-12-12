@@ -24,6 +24,7 @@ from tickets.views import (
     TicketMessageListCreateView,
     TicketTransitionView,
     TicketStatusEventListView,
+    SLABreachListView,
 )
 
 urlpatterns = [
@@ -59,5 +60,10 @@ urlpatterns = [
         "api/v1/organizations/<slug:slug>/tickets/<int:pk>/events/",
         TicketStatusEventListView.as_view(),
         name="ticket-events",
+    ),
+    path(
+        "api/v1/organizations/<slug:slug>/sla-breaches/",
+        SLABreachListView.as_view(),
+        name="sla-breaches",
     ),
 ]
