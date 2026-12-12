@@ -95,3 +95,70 @@ class TicketStatusEvent(models.Model):
     from_status = models.CharField(max_length=20, choices=Ticket.Status.choices)
     to_status = models.CharField(max_length=20, choices=Ticket.Status.choices)
     created_at = models.DateTimeField(auto_now_add=True)
+
+class SLAPolicy(models.Model):
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.PROTECT
+    )
+    priority = models.CharField(max_length=10, choices=Ticket.Priority.choices)
+    first_response_minutes = models.PositiveIntegerField()
+    resolution_minutes = models.PositiveIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "priority"],
+                name="unique_sla_policy_per_org_priority",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(first_response_minutes__gte=1),
+                name="sla_first_response_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    resolution_minutes__gte=models.F("first_response_minutes")
+                ),
+                name="sla_resolution_at_least_first_response",
+            ),
+        ]
+
+
+class SLACycle(models.Model):
+    ticket = models.ForeignKey(
+        Ticket, on_delete=models.PROTECT, related_name="sla_cycles"
+    )
+    policy = models.ForeignKey(SLAPolicy, on_delete=models.PROTECT)
+    started_at = models.DateTimeField()
+    first_response_due_at = models.DateTimeField()
+    resolution_due_at = models.DateTimeField()
+    first_response_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["ticket"],
+                condition=models.Q(ended_at__isnull=True),
+                name="unique_active_sla_cycle_per_ticket",
+            ),
+        ]
+
+class SLABreach(models.Model):
+    class Kind(models.TextChoices):
+        FIRST_RESPONSE = "first_response", "First response"
+        RESOLUTION = "resolution", "Resolution"
+
+    cycle = models.ForeignKey(
+        SLACycle, on_delete=models.PROTECT, related_name="breaches"
+    )
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    deadline = models.DateTimeField()
+    detected_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["cycle", "kind"],
+                name="unique_sla_breach_per_cycle_kind",
+            ),
+        ]
