@@ -1,3 +1,4 @@
+import csv
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -1028,3 +1029,43 @@ class SLABreachTests(APITestCase):
 
         self.client.force_login(outside_admin)
         self.assertEqual(self.client.get(url).status_code, 404)
+    def test_platform_operator_can_view_but_cannot_edit_ticket_status(self):
+        operator = get_user_model().objects.create_superuser(
+            username="ticket-platform-operator"
+        )
+        self.client.force_login(operator)
+        ticket = self.cycle.ticket
+        url = reverse("admin:tickets_ticket_change", args=[ticket.pk])
+
+        self.assertEqual(self.client.get(url).status_code, 200)
+        response = self.client.post(url, {"status": Ticket.Status.CLOSED})
+
+        self.assertEqual(response.status_code, 403)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, Ticket.Status.OPEN)
+        self.assertFalse(ticket.status_events.exists())
+
+    def test_admin_export_contains_only_selected_breaches(self):
+        operator = get_user_model().objects.create_superuser(
+            username="sla-platform-operator"
+        )
+        self.client.force_login(operator)
+        scan_sla_breaches(
+            observed_at=self.cycle.resolution_due_at + timedelta(seconds=1)
+        )
+        self.assertEqual(self.cycle.breaches.count(), 2)
+        selected = self.cycle.breaches.get(kind=SLABreach.Kind.FIRST_RESPONSE)
+
+        response = self.client.post(
+            reverse("admin:tickets_slabreach_changelist"),
+            {
+                "action": "export_selected_breaches",
+                "_selected_action": [str(selected.pk)],
+                "index": "0",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response["Content-Type"].startswith("text/csv"))
+        rows = list(csv.DictReader(response.content.decode("utf-8").splitlines()))
+        self.assertEqual([row["breach_id"] for row in rows], [str(selected.pk)])
