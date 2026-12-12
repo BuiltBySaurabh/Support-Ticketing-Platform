@@ -17,6 +17,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import include, path
 from accounts.views import current_user
+from knowledge.views import KnowledgePublishView
 from tickets.views import (
     TicketAssignmentView,
     TicketDetailView,
@@ -65,5 +66,11 @@ urlpatterns = [
         "api/v1/organizations/<slug:slug>/sla-breaches/",
         SLABreachListView.as_view(),
         name="sla-breaches",
+    ),
+    path(
+        "api/v1/organizations/<slug:slug>/knowledge-documents/"
+        "<slug:document_slug>/revisions/<int:number>/publish/",
+        KnowledgePublishView.as_view(),
+        name="knowledge-publish",
     ),
 ]
