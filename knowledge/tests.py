@@ -1,4 +1,8 @@
+from io import StringIO
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
@@ -6,7 +10,6 @@ from rest_framework.test import APITestCase
 
 from organizations.models import Membership, Organization
 
-from .models import KnowledgeDocument, KnowledgeRevision
 from .models import EMBEDDING_DIMENSIONS, KnowledgeChunk, KnowledgeDocument, KnowledgeRevision
 from .retrieval import search_published_chunks
 
@@ -216,3 +219,36 @@ class KnowledgeRetrievalTests(TestCase):
         for embedding in ([1.0], [0.0] * EMBEDDING_DIMENSIONS):
             with self.subTest(length=len(embedding)), self.assertRaises(ValueError):
                 search_published_chunks(organization_id=1, embedding=embedding)
+
+class KnowledgeIndexingTests(TestCase):
+    def test_command_indexes_only_published_revisions_for_one_organization(self):
+        northwind = Organization.objects.create(name="Northwind", slug="northwind")
+        contoso = Organization.objects.create(name="Contoso", slug="contoso")
+        document = KnowledgeDocument.objects.create(
+            organization=northwind, title="Password reset", slug="password-reset"
+        )
+        published = KnowledgeRevision.objects.create(
+            document=document, number=1, body="Published guidance.", status="published"
+        )
+        KnowledgeRevision.objects.create(
+            document=document, number=2, body="Draft guidance."
+        )
+        outside_document = KnowledgeDocument.objects.create(
+            organization=contoso, title="Password reset", slug="password-reset"
+        )
+        KnowledgeRevision.objects.create(
+            document=outside_document, number=1, body="Contoso guidance.", status="published"
+        )
+
+        vector = [1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 1)
+        with (
+            patch("knowledge.indexing.chunk_article", side_effect=lambda body: [body]),
+            patch("knowledge.indexing.embed_texts", return_value=[vector]),
+        ):
+            call_command("index_knowledge", "northwind", stdout=StringIO())
+            first_chunk = KnowledgeChunk.objects.get()
+            self.assertEqual(first_chunk.revision_id, published.pk)
+            self.assertEqual(first_chunk.text, published.body)
+
+            call_command("index_knowledge", "northwind", stdout=StringIO())
+            self.assertEqual(KnowledgeChunk.objects.get().pk, first_chunk.pk)
