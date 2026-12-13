@@ -1,5 +1,9 @@
 from django.db import models
+from pgvector.django import VectorField
 
+
+EMBEDDING_DIMENSIONS = 384
+EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 class KnowledgeDocument(models.Model):
     organization = models.ForeignKey(
@@ -56,3 +60,20 @@ class KnowledgeRevision(models.Model):
 
     def __str__(self):
         return f"{self.document} (revision {self.number})"
+
+class KnowledgeChunk(models.Model):
+    revision = models.ForeignKey(
+        KnowledgeRevision, on_delete=models.PROTECT, related_name="chunks"
+    )
+    position = models.PositiveIntegerField()
+    text = models.TextField()
+    embedding_model = models.CharField(max_length=120, default=EMBEDDING_MODEL)
+    embedding = VectorField(dimensions=EMBEDDING_DIMENSIONS)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["revision", "position"],
+                name="unique_knowledge_chunk_position",
+            ),
+        ]

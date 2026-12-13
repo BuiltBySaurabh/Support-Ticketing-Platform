@@ -7,6 +7,8 @@ from rest_framework.test import APITestCase
 from organizations.models import Membership, Organization
 
 from .models import KnowledgeDocument, KnowledgeRevision
+from .models import EMBEDDING_DIMENSIONS, KnowledgeChunk, KnowledgeDocument, KnowledgeRevision
+from .retrieval import search_published_chunks
 
 
 class KnowledgeConstraintTests(TestCase):
@@ -160,3 +162,57 @@ class KnowledgePublicationTests(APITestCase):
         self.draft.refresh_from_db()
         self.assertEqual(self.previous.status, KnowledgeRevision.Status.ARCHIVED)
         self.assertEqual(self.draft.status, KnowledgeRevision.Status.PUBLISHED)
+
+class KnowledgeRetrievalTests(TestCase):
+    def test_search_ranks_only_published_chunks_in_the_requested_organization(self):
+        northwind = Organization.objects.create(name="Northwind", slug="northwind")
+        contoso = Organization.objects.create(name="Contoso", slug="contoso")
+        query = [1.0, 0.0] + [0.0] * (EMBEDDING_DIMENSIONS - 2)
+        near = [0.8, 0.6] + [0.0] * (EMBEDDING_DIMENSIONS - 2)
+        far = [0.0, 1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 2)
+
+        document = KnowledgeDocument.objects.create(
+            organization=northwind, title="Reset your password", slug="password-reset"
+        )
+        published = KnowledgeRevision.objects.create(
+            document=document, number=1, body="Published guidance.", status="published"
+        )
+        closest_allowed = KnowledgeChunk.objects.create(
+            revision=published, position=0, text="Reset your password.", embedding=near
+        )
+        farther_allowed = KnowledgeChunk.objects.create(
+            revision=published, position=1, text="Check your email.", embedding=far
+        )
+
+        for number, status in ((2, "draft"), (3, "archived")):
+            revision = KnowledgeRevision.objects.create(
+                document=document, number=number, body="Excluded guidance.", status=status
+            )
+            KnowledgeChunk.objects.create(
+                revision=revision, position=0, text="Excluded passage.", embedding=query
+            )
+
+        outside_document = KnowledgeDocument.objects.create(
+            organization=contoso, title="Reset your password", slug="password-reset"
+        )
+        outside_revision = KnowledgeRevision.objects.create(
+            document=outside_document, number=1, body="Contoso guidance.", status="published"
+        )
+        KnowledgeChunk.objects.create(
+            revision=outside_revision, position=0, text="Contoso passage.", embedding=query
+        )
+
+        results = search_published_chunks(
+            organization_id=northwind.pk, embedding=query
+        )
+
+        self.assertEqual(
+            [chunk.pk for chunk in results],
+            [closest_allowed.pk, farther_allowed.pk],
+        )
+        self.assertLess(results[0].distance, results[1].distance)
+
+    def test_search_rejects_a_wrong_size_or_zero_vector(self):
+        for embedding in ([1.0], [0.0] * EMBEDDING_DIMENSIONS):
+            with self.subTest(length=len(embedding)), self.assertRaises(ValueError):
+                search_published_chunks(organization_id=1, embedding=embedding)
