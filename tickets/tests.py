@@ -1,4 +1,5 @@
 import csv
+import json
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -10,6 +11,12 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
+from knowledge.models import (
+    EMBEDDING_DIMENSIONS,
+    KnowledgeChunk,
+    KnowledgeDocument,
+    KnowledgeRevision,
+)
 from organizations.models import Membership, Organization
 
 from .models import SLABreach, Ticket, TicketMessage, TicketStatusEvent
@@ -1069,3 +1076,166 @@ class SLABreachTests(APITestCase):
         self.assertTrue(response["Content-Type"].startswith("text/csv"))
         rows = list(csv.DictReader(response.content.decode("utf-8").splitlines()))
         self.assertEqual([row["breach_id"] for row in rows], [str(selected.pk)])
+
+
+
+class TicketReplySuggestionTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        northwind = Organization.objects.create(name="Northwind", slug="northwind")
+        contoso = Organization.objects.create(name="Contoso", slug="contoso")
+
+        def add_member(username, organization, role):
+            return Membership.objects.create(
+                user=get_user_model().objects.create_user(username=username),
+                organization=organization,
+                role=role,
+            )
+
+        cls.customer = add_member("reply-customer", northwind, Membership.Role.CUSTOMER)
+        cls.agent = add_member("reply-agent", northwind, Membership.Role.AGENT)
+        cls.admin = add_member("reply-admin", northwind, Membership.Role.ADMIN)
+        cls.outside_agent = add_member("outside-agent", contoso, Membership.Role.AGENT)
+        cls.ticket = Ticket.objects.create(
+            organization=northwind,
+            requester=cls.customer,
+            subject="Cannot reset my password",
+            description="I need a new password.",
+        )
+        cls.vector = [1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 1)
+        cls.source = cls.add_source(northwind, "Select Forgot password.")
+        cls.add_source(contoso, "Contoso's password reset instructions.")
+
+    @classmethod
+    def add_source(cls, organization, text):
+        document = KnowledgeDocument.objects.create(
+            organization=organization, title="Password reset", slug="password-reset"
+        )
+        revision = KnowledgeRevision.objects.create(
+            document=document,
+            number=1,
+            body=text,
+            status=KnowledgeRevision.Status.PUBLISHED,
+        )
+        return KnowledgeChunk.objects.create(
+            revision=revision, position=0, text=text, embedding=cls.vector
+        )
+
+    def setUp(self):
+        self.url = reverse(
+            "ticket-reply-suggestion",
+            kwargs={"slug": "northwind", "pk": self.ticket.pk},
+        )
+
+    def test_staff_get_a_draft_using_only_their_organizations_sources(self):
+        draft = "Select Forgot password on the sign-in page."
+
+        for member in (self.agent, self.admin):
+            with self.subTest(role=member.role):
+                self.client.force_login(member.user)
+                with (
+                    patch("tickets.views.embed_texts", return_value=[self.vector]),
+                    patch("tickets.reply_drafts.HTTPConnection") as connect,
+                ):
+                    connection = connect.return_value
+                    reply = connection.getresponse.return_value.__enter__.return_value
+                    reply.status = 200
+                    reply.read.return_value = json.dumps({
+                        "done": True,
+                        "done_reason": "stop",
+                        "message": {"content": draft},
+                    }).encode("utf-8")
+                    response = self.client.post(self.url)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), {
+                    "suggestion": draft,
+                    "draft_status": "generated",
+                    "sources": [{"chunk_id": self.source.pk, "text": self.source.text}],
+                })
+                request_body = json.loads(connection.request.call_args.kwargs["body"])
+                context = json.loads(request_body["messages"][1]["content"])
+                self.assertEqual(context["passages"], [self.source.text])
+
+    def test_customer_is_denied_before_embedding(self):
+        self.client.force_login(self.customer.user)
+        with patch("tickets.views.embed_texts") as embed:
+            response = self.client.post(self.url)
+
+        self.assertEqual(response.status_code, 403)
+        embed.assert_not_called()
+
+    def test_outside_agent_is_denied_before_embedding(self):
+        self.client.force_login(self.outside_agent.user)
+        with patch("tickets.views.embed_texts") as embed:
+            response = self.client.post(self.url)
+
+        self.assertEqual(response.status_code, 404)
+        embed.assert_not_called()
+
+    def test_staff_get_empty_sources_when_their_organization_has_no_chunks(self):
+        KnowledgeChunk.objects.filter(pk=self.source.pk).delete()
+        self.client.force_login(self.agent.user)
+
+        with (
+            patch("tickets.views.embed_texts", return_value=[self.vector]),
+            patch("tickets.reply_drafts.HTTPConnection") as connect,
+        ):
+            response = self.client.post(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            "suggestion": None,
+            "draft_status": "no_sources",
+            "sources": [],
+        })
+        connect.assert_not_called()
+
+    def test_network_failures_keep_the_retrieved_sources(self):
+        self.client.force_login(self.agent.user)
+
+        for error, expected_status in (
+            (TimeoutError("Ollama was slow"), "timeout"),
+            (ConnectionRefusedError("Ollama is offline"), "unavailable"),
+        ):
+            with self.subTest(status=expected_status):
+                with (
+                    patch("tickets.views.embed_texts", return_value=[self.vector]),
+                    patch("tickets.reply_drafts.HTTPConnection") as connect,
+                ):
+                    connection = connect.return_value
+                    connection.getresponse.side_effect = error
+                    response = self.client.post(self.url)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), {
+                    "suggestion": None,
+                    "draft_status": expected_status,
+                    "sources": [{"chunk_id": self.source.pk, "text": self.source.text}],
+                })
+                connect.assert_called_once_with("127.0.0.1", 11434, timeout=30)
+                connection.request.assert_called_once()
+                connection.close.assert_called_once()
+
+    def test_ollama_can_abstain_when_evidence_is_insufficient(self):
+        self.client.force_login(self.agent.user)
+
+        with (
+            patch("tickets.views.embed_texts", return_value=[self.vector]),
+            patch("tickets.reply_drafts.HTTPConnection") as connect,
+        ):
+            reply = connect.return_value.getresponse.return_value.__enter__.return_value
+            reply.status = 200
+            reply.read.return_value = json.dumps({
+                "done": True,
+                "done_reason": "stop",
+                "message": {"content": "NO_DRAFT"},
+            }).encode("utf-8")
+            response = self.client.post(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            "suggestion": None,
+            "draft_status": "insufficient_context",
+            "sources": [{"chunk_id": self.source.pk, "text": self.source.text}],
+        })

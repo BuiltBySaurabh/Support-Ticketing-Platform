@@ -26,6 +26,7 @@ from tickets.views import (
     TicketTransitionView,
     TicketStatusEventListView,
     SLABreachListView,
+    TicketReplySuggestionView,
 )
 
 urlpatterns = [
@@ -41,6 +42,11 @@ urlpatterns = [
         "api/v1/organizations/<slug:slug>/tickets/<int:pk>/",
         TicketDetailView.as_view(),
         name="ticket-detail",
+    ),
+    path(
+        "api/v1/organizations/<slug:slug>/tickets/<int:pk>/reply-suggestion/",
+        TicketReplySuggestionView.as_view(),
+        name="ticket-reply-suggestion",
     ),
     path(
         "api/v1/organizations/<slug:slug>/tickets/<int:pk>/assign/",
