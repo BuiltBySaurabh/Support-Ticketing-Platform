@@ -9,10 +9,15 @@ from rest_framework.generics import GenericAPIView, ListCreateAPIView, RetrieveA
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from knowledge.embeddings import embed_texts
+from knowledge.retrieval import search_published_chunks
 
 from organizations.models import Membership
 
 from .models import Ticket, TicketMessage, TicketStatusEvent, SLABreach
+from .reply_drafts import generate_reply_draft
 from .serializers import (
     TicketAssignmentSerializer,
     TicketCreateSerializer,
@@ -105,6 +110,33 @@ class TicketListCreateView(TicketAccessMixin, ListCreateAPIView):
 class TicketDetailView(TicketAccessMixin, RetrieveAPIView):
     serializer_class = TicketDetailSerializer
 
+
+class TicketReplySuggestionView(TicketAccessMixin, APIView):
+    def post(self, request, slug, pk):
+        if self.membership.role not in (Membership.Role.AGENT, Membership.Role.ADMIN):
+            raise PermissionDenied("Only agents and tenant admins can request suggestions.")
+
+        ticket = get_object_or_404(self.get_queryset(), pk=pk)
+        query = f"{ticket.subject}\n{ticket.description[:1000]}"
+        embedding = embed_texts([query])[0]
+        chunks = search_published_chunks(
+            organization_id=ticket.organization_id,
+            embedding=embedding,
+        )
+
+        sources = [
+            {"chunk_id": chunk.pk, "text": chunk.text}
+            for chunk in chunks
+        ]
+        suggestion, draft_status = generate_reply_draft(
+            ticket_text=query,
+            sources=sources,
+        )
+        return Response({
+            "suggestion": suggestion,
+            "draft_status": draft_status,
+            "sources": sources,
+        })
 
 class TicketAssignmentView(TicketAccessMixin, GenericAPIView):
     serializer_class = TicketAssignmentSerializer
