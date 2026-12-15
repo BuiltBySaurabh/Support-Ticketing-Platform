@@ -9,7 +9,7 @@ from .models import (
     KnowledgeRevision,
 )
 
-
+DRAFT_MAX_SOURCE_DISTANCE = 0.65
 def search_published_chunks(*, organization_id, embedding, limit=3):
     vector = list(embedding)
     if len(vector) != EMBEDDING_DIMENSIONS:

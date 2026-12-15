@@ -1239,3 +1239,20 @@ class TicketReplySuggestionTests(APITestCase):
             "draft_status": "insufficient_context",
             "sources": [{"chunk_id": self.source.pk, "text": self.source.text}],
         })
+    def test_low_relevance_keeps_sources_without_calling_ollama(self):
+        self.client.force_login(self.agent.user)
+        unrelated_vector = [0.0, 1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 2)
+
+        with (
+            patch("tickets.views.embed_texts", return_value=[unrelated_vector]),
+            patch("tickets.reply_drafts.HTTPConnection") as connect,
+        ):
+            response = self.client.post(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            "suggestion": None,
+            "draft_status": "low_relevance",
+            "sources": [{"chunk_id": self.source.pk, "text": self.source.text}],
+        })
+        connect.assert_not_called()
