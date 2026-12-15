@@ -12,8 +12,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from knowledge.embeddings import embed_texts
-from knowledge.retrieval import DRAFT_MAX_SOURCE_DISTANCE, search_published_chunks
-
+from knowledge.draft_relevance import select_draft_chunks
+from knowledge.retrieval import search_published_chunks
 from organizations.models import Membership
 
 from .models import Ticket, TicketMessage, TicketStatusEvent, SLABreach
@@ -124,18 +124,14 @@ class TicketReplySuggestionView(TicketAccessMixin, APIView):
             embedding=embedding,
         )
 
-        eligible_chunks = [
-            chunk for chunk in chunks
-            if chunk.distance <= DRAFT_MAX_SOURCE_DISTANCE
-        ]
+        accepted_chunks, draft_status = select_draft_chunks(query, chunks)
         sources = [
             {"chunk_id": chunk.pk, "text": chunk.text}
-            for chunk in (eligible_chunks or chunks)
+            for chunk in (accepted_chunks or chunks)
         ]
 
-        if chunks and not eligible_chunks:
-            suggestion, draft_status = None, "low_relevance"
-        else:
+        suggestion = None
+        if draft_status is None:
             suggestion, draft_status = generate_reply_draft(
                 ticket_text=query,
                 sources=sources,

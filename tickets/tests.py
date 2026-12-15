@@ -1136,6 +1136,7 @@ class TicketReplySuggestionTests(APITestCase):
                 with (
                     patch("tickets.views.embed_texts", return_value=[self.vector]),
                     patch("tickets.reply_drafts.HTTPConnection") as connect,
+                    patch("knowledge.draft_relevance.score_passages", return_value=[1.0]),
                 ):
                     connection = connect.return_value
                     reply = connection.getresponse.return_value.__enter__.return_value
@@ -1202,6 +1203,7 @@ class TicketReplySuggestionTests(APITestCase):
                 with (
                     patch("tickets.views.embed_texts", return_value=[self.vector]),
                     patch("tickets.reply_drafts.HTTPConnection") as connect,
+                    patch("knowledge.draft_relevance.score_passages", return_value=[1.0]),
                 ):
                     connection = connect.return_value
                     connection.getresponse.side_effect = error
@@ -1223,6 +1225,7 @@ class TicketReplySuggestionTests(APITestCase):
         with (
             patch("tickets.views.embed_texts", return_value=[self.vector]),
             patch("tickets.reply_drafts.HTTPConnection") as connect,
+            patch("knowledge.draft_relevance.score_passages", return_value=[1.0]),
         ):
             reply = connect.return_value.getresponse.return_value.__enter__.return_value
             reply.status = 200
@@ -1256,3 +1259,36 @@ class TicketReplySuggestionTests(APITestCase):
             "sources": [{"chunk_id": self.source.pk, "text": self.source.text}],
         })
         connect.assert_not_called()
+    def test_related_passages_fall_back_if_they_fail_the_relevance_check(self):
+        self.client.force_login(self.agent.user)
+        self.ticket.subject = "How do I get a refund?"
+        self.ticket.description = "I want my last payment returned."
+        self.ticket.save(update_fields=["subject", "description"])
+
+        for error, expected_status in (
+            (None, "insufficient_context"),
+            (OSError("model cache missing"), "relevance_unavailable"),
+        ):
+            with self.subTest(status=expected_status):
+                with (
+                    patch("tickets.views.embed_texts", return_value=[self.vector]),
+                    patch(
+                        "knowledge.draft_relevance.score_passages",
+                        return_value=[-8.0],
+                        side_effect=error,
+                    ) as score,
+                    patch("tickets.reply_drafts.HTTPConnection") as connect,
+                ):
+                    response = self.client.post(self.url)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), {
+                    "suggestion": None,
+                    "draft_status": expected_status,
+                    "sources": [{"chunk_id": self.source.pk, "text": self.source.text}],
+                })
+                score.assert_called_once_with(
+                    "How do I get a refund?\nI want my last payment returned.",
+                    [self.source.text],
+                )
+                connect.assert_not_called()
