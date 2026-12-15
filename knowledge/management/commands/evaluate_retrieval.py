@@ -3,6 +3,7 @@ from uuid import uuid4
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from knowledge.draft_relevance import select_draft_chunks
 from knowledge.embeddings import embed_texts
 from knowledge.indexing import index_published_revision
 from knowledge.models import KnowledgeDocument, KnowledgeRevision
@@ -95,7 +96,15 @@ UNANSWERABLE = [
 class Command(BaseCommand):
     help = "Measure retrieval on a temporary synthetic knowledge base."
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--check-relevance",
+            action="store_true",
+            help="Also measure which passages pass the draft relevance check.",
+        )
+
     def handle(self, *args, **options):
+        check_relevance = options["check_relevance"]
         questions = [
             (slug, question)
             for slug, _, first, second in CASES
@@ -106,6 +115,8 @@ class Command(BaseCommand):
 
         top_one_hits = 0
         top_three_hits = 0
+        retained_answers = 0
+        blocked_unanswerable = 0
 
         with transaction.atomic():
             organization = Organization.objects.create(
@@ -151,6 +162,27 @@ class Command(BaseCommand):
 
                 self.stdout.write(f"{label} | {question} | {distances or 'no results'}")
 
+                if check_relevance:
+                    accepted, status = select_draft_chunks(question, chunks)
+                    if status == "relevance_unavailable":
+                        raise CommandError(
+                            "Relevance model unavailable. Check the local model cache."
+                        )
+
+                    accepted_slugs = [
+                        slug_by_revision[chunk.revision_id] for chunk in accepted
+                    ]
+                    if expected is None:
+                        blocked_unanswerable += not accepted_slugs
+                    else:
+                        retained_answers += expected in accepted_slugs
+
+                    decision = status or "accepted"
+                    self.stdout.write(
+                        f"  Draft relevance: {decision} | "
+                        f"{', '.join(accepted_slugs) or 'no passages accepted'}"
+                    )
+
             transaction.set_rollback(True)
 
         total = len(questions) - len(UNANSWERABLE)
@@ -158,3 +190,11 @@ class Command(BaseCommand):
         self.stdout.write(
             f"Hit@3: {top_three_hits}/{total} ({top_three_hits / total:.0%})"
         )
+        if check_relevance:
+            self.stdout.write(
+                f"Expected article passed relevance: {retained_answers}/{total}"
+            )
+            self.stdout.write(
+                f"Unanswerable questions blocked: "
+                f"{blocked_unanswerable}/{len(UNANSWERABLE)}"
+            )
