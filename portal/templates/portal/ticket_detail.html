@@ -1,0 +1,40 @@
+{% extends "portal/base.html" %}
+
+{% block title %}Ticket #{{ ticket.pk }} · Support Desk{% endblock %}
+
+{% block content %}
+<article class="panel">
+    <a href="{% url 'portal:my-tickets' %}?organization={{ organization.slug|urlencode }}">
+        Back to My Tickets
+    </a>
+    <h1>{{ ticket.subject }}</h1>
+    <p>Ticket #{{ ticket.pk }} · {{ organization.name }}</p>
+    <p><strong>Status</strong> {{ ticket.get_status_display }}</p>
+
+    <h2>Description</h2>
+    <p class="ticket-text">{{ ticket.description }}</p>
+
+    <h2>Public replies</h2>
+    {% for reply in reply_page %}
+        <div class="ticket-reply">
+            <time datetime="{{ reply.created_at|date:'c' }}">
+                {{ reply.created_at|date:"M j, Y · g:i A" }}
+            </time>
+            <p class="ticket-text">{{ reply.body }}</p>
+        </div>
+    {% empty %}
+        <p>There are no replies yet.</p>
+    {% endfor %}
+
+    {% if reply_page.has_other_pages %}
+        <nav aria-label="Reply pages">
+            {% if reply_page.has_previous %}
+                <a href="?page={{ reply_page.previous_page_number }}">Newer replies</a>
+            {% endif %}
+            {% if reply_page.has_next %}
+                <a href="?page={{ reply_page.next_page_number }}">Older replies</a>
+            {% endif %}
+        </nav>
+    {% endif %}
+</article>
+{% endblock %}
