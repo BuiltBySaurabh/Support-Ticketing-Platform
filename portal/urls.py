@@ -3,6 +3,8 @@ from django.contrib.auth.views import LoginView, LogoutView
 from django.urls import path
 from django.views.generic import TemplateView
 
+from . import views
+
 
 app_name = "portal"
 
@@ -23,6 +25,16 @@ urlpatterns = [
             login_url="portal:login",
         ),
         name="my-tickets",
+    ),
+    path(
+        "organizations/<slug:slug>/tickets/new/",
+        views.new_ticket,
+        name="new-ticket",
+    ),
+    path(
+        "organizations/<slug:slug>/tickets/<int:pk>/",
+        views.ticket_detail,
+        name="ticket-detail",
     ),
     path(
         "logout/",

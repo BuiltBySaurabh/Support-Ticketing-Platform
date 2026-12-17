@@ -100,3 +100,32 @@ th, td {
 #ticket-pagination {
     margin-top: 1rem;
 }
+
+.button-link:not([hidden]) {
+    display: inline-block;
+    padding: 0.5rem 0.85rem;
+    border-radius: 6px;
+    background: #176557;
+    color: white;
+    text-decoration: none;
+}
+
+textarea {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 24rem;
+    padding: 0.55rem;
+    border: 1px solid #7d918c;
+    border-radius: 6px;
+    font: inherit;
+}
+
+.ticket-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.ticket-reply {
+    padding-block: 0.75rem;
+    border-top: 1px solid #d9e3e0;
+}

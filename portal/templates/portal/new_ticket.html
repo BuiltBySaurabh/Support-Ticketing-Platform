@@ -1,0 +1,31 @@
+{% extends "portal/base.html" %}
+{% load static %}
+
+{% block title %}New ticket · Support Desk{% endblock %}
+
+{% block content %}
+<section class="panel">
+    <a href="{% url 'portal:my-tickets' %}?organization={{ organization.slug|urlencode }}">
+        Back to My Tickets
+    </a>
+    <h1>New ticket</h1>
+    <p>{{ organization.name }}</p>
+
+    <form id="new-ticket-form" method="post"
+          action="{% url 'ticket-list' slug=organization.slug %}"
+          data-detail-url="{% url 'portal:ticket-detail' slug=organization.slug pk=0 %}">
+        {% csrf_token %}
+        <p>
+            <label for="subject">Subject</label>
+            <input id="subject" name="subject" maxlength="200" required>
+        </p>
+        <p>
+            <label for="description">Describe the issue</label>
+            <textarea id="description" name="description" rows="6" required></textarea>
+        </p>
+        <p id="form-message" role="status"></p>
+        <button type="submit">Submit ticket</button>
+    </form>
+</section>
+<script src="{% static 'portal/new_ticket.js' %}" defer></script>
+{% endblock %}

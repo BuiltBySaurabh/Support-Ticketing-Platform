@@ -7,6 +7,7 @@ const rows = document.querySelector("#ticket-rows");
 const pagination = document.querySelector("#ticket-pagination");
 const previous = document.querySelector("#previous-page");
 const next = document.querySelector("#next-page");
+const newTicketLink = document.querySelector("#new-ticket-link");
 
 const roleLabels = { customer: "Customer", agent: "Agent", admin: "Administrator" };
 const statusLabels = {
@@ -41,6 +42,10 @@ async function loadTickets(page = 1) {
     pagination.hidden = true;
     role.textContent = `Role: ${roleLabels[membership.role]}`;
 
+    const slug = encodeURIComponent(membership.organization_slug);
+    newTicketLink.hidden = membership.role !== "customer";
+    newTicketLink.href = portal.dataset.newTicketUrl.replace("org-placeholder", slug);
+
     if (membership.role !== "customer") {
         message.textContent = "The staff ticket queue is coming in the next step.";
         return;
@@ -50,7 +55,7 @@ async function loadTickets(page = 1) {
     const url = new URL(
         portal.dataset.ticketUrl.replace(
             "org-placeholder",
-            encodeURIComponent(membership.organization_slug)
+            slug
         ),
         window.location.origin
     );
@@ -63,7 +68,12 @@ async function loadTickets(page = 1) {
         for (const ticket of data.results) {
             const row = rows.insertRow();
             row.insertCell().textContent = `#${ticket.id}`;
-            row.insertCell().textContent = ticket.subject;
+            const link = document.createElement("a");
+            link.href = portal.dataset.ticketDetailUrl
+                .replace("org-placeholder", slug)
+                .replace(/0\/$/, `${ticket.id}/`);
+            link.textContent = ticket.subject;
+            row.insertCell().append(link);
             row.insertCell().textContent = statusLabels[ticket.status] ?? ticket.status;
         }
 
@@ -94,6 +104,14 @@ async function initialize() {
             organization.add(new Option(
                 `${membership.organization_name} (${roleLabels[membership.role]})`
             ));
+        }
+
+        const requestedSlug = new URLSearchParams(window.location.search).get("organization");
+        const requestedIndex = memberships.findIndex(
+            (membership) => membership.organization_slug === requestedSlug
+        );
+        if (requestedIndex !== -1) {
+            organization.selectedIndex = requestedIndex;
         }
 
         organization.disabled = false;
