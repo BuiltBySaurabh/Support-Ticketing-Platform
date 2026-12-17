@@ -1,0 +1,102 @@
+:root {
+    font-family: system-ui, sans-serif;
+    color: #162632;
+    background: #f2f5f4;
+}
+
+body {
+    margin: 0;
+}
+
+.site-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.85rem max(1rem, calc((100vw - 58rem) / 2));
+    background: #163c37;
+}
+
+.site-header a {
+    color: white;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.container {
+    max-width: 58rem;
+    margin: 2rem auto;
+    padding: 0 1rem;
+}
+
+.panel {
+    padding: clamp(1rem, 4vw, 2rem);
+    border: 1px solid #d9e3e0;
+    border-radius: 12px;
+    background: white;
+}
+
+.login-panel {
+    max-width: 24rem;
+    margin: 0 auto;
+}
+
+h1 {
+    margin-top: 0;
+}
+
+label {
+    display: block;
+    margin-bottom: 0.35rem;
+}
+
+input, select, button {
+    font: inherit;
+}
+
+input, select {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 24rem;
+    padding: 0.55rem;
+    border: 1px solid #7d918c;
+    border-radius: 6px;
+    background: white;
+}
+
+button {
+    padding: 0.5rem 0.85rem;
+    border: 0;
+    border-radius: 6px;
+    background: #176557;
+    color: white;
+    cursor: pointer;
+}
+
+button:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.errorlist {
+    color: #a0192e;
+}
+
+.table-wrap {
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th, td {
+    padding: 0.65rem;
+    border-bottom: 1px solid #d9e3e0;
+    text-align: left;
+}
+
+#ticket-pagination {
+    margin-top: 1rem;
+}
