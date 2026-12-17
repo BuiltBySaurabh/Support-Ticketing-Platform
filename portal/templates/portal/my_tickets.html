@@ -1,0 +1,36 @@
+{% extends "portal/base.html" %}
+{% load static %}
+
+{% block title %}My tickets · Support Desk{% endblock %}
+
+{% block content %}
+<section class="panel" id="ticket-portal"
+         data-me-url="{% url 'current-user' %}"
+         data-ticket-url="{% url 'ticket-list' slug='org-placeholder' %}">
+    <h1>My tickets</h1>
+
+    <label for="organization">Organization</label>
+    <select id="organization" disabled></select>
+    <p id="organization-role"></p>
+    <p id="ticket-message" role="status">Loading your organizations…</p>
+
+    <div class="table-wrap">
+        <table id="ticket-table" hidden>
+            <thead>
+                <tr>
+                    <th scope="col">Ticket</th>
+                    <th scope="col">Subject</th>
+                    <th scope="col">Status</th>
+                </tr>
+            </thead>
+            <tbody id="ticket-rows"></tbody>
+        </table>
+    </div>
+
+    <nav id="ticket-pagination" aria-label="Ticket pages" hidden>
+        <button type="button" id="previous-page">Previous</button>
+        <button type="button" id="next-page">Next</button>
+    </nav>
+</section>
+<script src="{% static 'portal/my_tickets.js' %}" defer></script>
+{% endblock %}

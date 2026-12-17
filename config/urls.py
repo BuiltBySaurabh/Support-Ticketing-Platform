@@ -30,6 +30,7 @@ from tickets.views import (
 )
 
 urlpatterns = [
+    path("", include("portal.urls")),
     path("admin/", admin.site.urls),
     path("api-auth/", include("rest_framework.urls")),
     path("api/v1/me/", current_user, name="current-user"),

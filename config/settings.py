@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "tickets.apps.TicketsConfig",
     "knowledge.apps.KnowledgeConfig",
+    "portal",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
