@@ -5,18 +5,33 @@
 {% block content %}
 <article class="panel">
     <a href="{% url 'portal:my-tickets' %}?organization={{ organization.slug|urlencode }}">
-        Back to My Tickets
+        {% if staff_view %}Back to Ticket Queue{% else %}Back to My Tickets{% endif %}
     </a>
     <h1>{{ ticket.subject }}</h1>
     <p>Ticket #{{ ticket.pk }} · {{ organization.name }}</p>
     <p><strong>Status</strong> {{ ticket.get_status_display }}</p>
 
+    {% if staff_view %}
+        <p><strong>Priority</strong> {{ ticket.get_priority_display }}</p>
+        <p>
+            <strong>Assignee</strong>
+            {% if ticket.assignee %}
+                {{ ticket.assignee.user.get_username }}
+            {% else %}
+                Unassigned
+            {% endif %}
+        </p>
+    {% endif %}
+
     <h2>Description</h2>
     <p class="ticket-text">{{ ticket.description }}</p>
 
-    <h2>Public replies</h2>
+    <h2>{% if staff_view %}Messages{% else %}Public replies{% endif %}</h2>
     {% for reply in reply_page %}
         <div class="ticket-reply">
+            {% if staff_view %}
+                <strong>{{ reply.get_visibility_display }}</strong>
+            {% endif %}
             <time datetime="{{ reply.created_at|date:'c' }}">
                 {{ reply.created_at|date:"M j, Y · g:i A" }}
             </time>

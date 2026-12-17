@@ -37,6 +37,11 @@ urlpatterns = [
         name="ticket-detail",
     ),
     path(
+        "organizations/<slug:slug>/queue/<int:pk>/",
+        views.staff_ticket_detail,
+        name="staff-ticket-detail",
+    ),
+    path(
         "logout/",
         LogoutView.as_view(next_page="portal:login"),
         name="logout",

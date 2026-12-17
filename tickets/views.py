@@ -67,6 +67,18 @@ class TicketAccessMixin:
 class TicketListCreateView(TicketAccessMixin, ListCreateAPIView):
     pagination_class = TicketPagination
 
+    def get_queryset(self):
+        tickets = super().get_queryset()
+        status_filter = self.request.query_params.get("status")
+
+        if not status_filter:
+            return tickets
+
+        if status_filter not in Ticket.Status.values:
+            raise ValidationError({"status": "Select a valid ticket status."})
+
+        return tickets.filter(status=status_filter)
+
     def get_serializer_class(self):
         if self.request.method == "POST":
             return TicketCreateSerializer
