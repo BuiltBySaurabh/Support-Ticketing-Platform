@@ -8,13 +8,24 @@
          data-me-url="{% url 'current-user' %}"
          data-ticket-url="{% url 'ticket-list' slug='org-placeholder' %}"
          data-new-ticket-url="{% url 'portal:new-ticket' slug='org-placeholder' %}"
-         data-ticket-detail-url="{% url 'portal:ticket-detail' slug='org-placeholder' pk=0 %}">
-    <h1>My tickets</h1>
+         data-ticket-detail-url="{% url 'portal:ticket-detail' slug='org-placeholder' pk=0 %}"
+         data-staff-detail-url="{% url 'portal:staff-ticket-detail' slug='org-placeholder' pk=0 %}">
+    <h1 id="ticket-heading">My tickets</h1>
 
     <label for="organization">Organization</label>
     <select id="organization" disabled></select>
     <p id="organization-role"></p>
     <a id="new-ticket-link" class="button-link" hidden>New ticket</a>
+    <div id="queue-filter" hidden>
+        <label for="ticket-status">Status</label>
+        <select id="ticket-status">
+            <option value="">All statuses</option>
+            <option value="open">Open</option>
+            <option value="in_progress">In progress</option>
+            <option value="resolved">Resolved</option>
+            <option value="closed">Closed</option>
+        </select>
+    </div>
     <p id="ticket-message" role="status">Loading your organizations…</p>
 
     <div class="table-wrap">

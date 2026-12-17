@@ -8,6 +8,9 @@ const pagination = document.querySelector("#ticket-pagination");
 const previous = document.querySelector("#previous-page");
 const next = document.querySelector("#next-page");
 const newTicketLink = document.querySelector("#new-ticket-link");
+const heading = document.querySelector("#ticket-heading");
+const queueFilter = document.querySelector("#queue-filter");
+const statusFilter = document.querySelector("#ticket-status");
 
 const roleLabels = { customer: "Customer", agent: "Agent", admin: "Administrator" };
 const statusLabels = {
@@ -43,13 +46,15 @@ async function loadTickets(page = 1) {
     role.textContent = `Role: ${roleLabels[membership.role]}`;
 
     const slug = encodeURIComponent(membership.organization_slug);
-    newTicketLink.hidden = membership.role !== "customer";
-    newTicketLink.href = portal.dataset.newTicketUrl.replace("org-placeholder", slug);
+    const isCustomer = membership.role === "customer";
+    const title = isCustomer ? "My tickets" : "Ticket queue";
+    const detailUrl = isCustomer ? portal.dataset.ticketDetailUrl : portal.dataset.staffDetailUrl;
 
-    if (membership.role !== "customer") {
-        message.textContent = "The staff ticket queue is coming in the next step.";
-        return;
-    }
+    heading.textContent = title;
+    document.title = `${title} Â· Support Desk`;
+    newTicketLink.hidden = !isCustomer;
+    newTicketLink.href = portal.dataset.newTicketUrl.replace("org-placeholder", slug);
+    queueFilter.hidden = isCustomer;
 
     message.textContent = "Loading your tickets…";
     const url = new URL(
@@ -60,6 +65,9 @@ async function loadTickets(page = 1) {
         window.location.origin
     );
     url.searchParams.set("page", page);
+    if (!isCustomer && statusFilter.value) {
+        url.searchParams.set("status", statusFilter.value);
+    }
 
     try {
         const data = await getJson(url);
@@ -69,7 +77,7 @@ async function loadTickets(page = 1) {
             const row = rows.insertRow();
             row.insertCell().textContent = `#${ticket.id}`;
             const link = document.createElement("a");
-            link.href = portal.dataset.ticketDetailUrl
+            link.href = detailUrl
                 .replace("org-placeholder", slug)
                 .replace(/0\/$/, `${ticket.id}/`);
             link.textContent = ticket.subject;
@@ -79,7 +87,8 @@ async function loadTickets(page = 1) {
 
         currentPage = page;
         table.hidden = data.results.length === 0;
-        message.textContent = table.hidden ? "You have no tickets here yet." : "";
+        const noTickets = isCustomer ? "You have no tickets here yet." : "No tickets match this filter.";
+        message.textContent = table.hidden ? noTickets : "";
         previous.disabled = !data.previous;
         next.disabled = !data.next;
         pagination.hidden = previous.disabled && next.disabled;
@@ -121,7 +130,11 @@ async function initialize() {
     }
 }
 
-organization.addEventListener("change", () => loadTickets());
+organization.addEventListener("change", () => {
+    statusFilter.value = "";
+    loadTickets();
+});
+statusFilter.addEventListener("change", () => loadTickets());
 previous.addEventListener("click", () => loadTickets(currentPage - 1));
 next.addEventListener("click", () => loadTickets(currentPage + 1));
 

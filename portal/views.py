@@ -7,13 +7,13 @@ from organizations.models import Membership
 from tickets.models import Ticket, TicketMessage
 
 
-def get_customer_membership(user, slug):
+def get_portal_membership(user, slug, *roles):
     return get_object_or_404(
         Membership.objects.select_related("organization"),
         user=user,
         organization__slug=slug,
         organization__is_active=True,
-        role=Membership.Role.CUSTOMER,
+        role__in=roles,
         is_active=True,
     )
 
@@ -21,7 +21,9 @@ def get_customer_membership(user, slug):
 @login_required(login_url="portal:login")
 @require_GET
 def new_ticket(request, slug):
-    membership = get_customer_membership(request.user, slug)
+    membership = get_portal_membership(
+        request.user, slug, Membership.Role.CUSTOMER
+    )
     return render(request, "portal/new_ticket.html", {
         "organization": membership.organization,
     })
@@ -30,20 +32,43 @@ def new_ticket(request, slug):
 @login_required(login_url="portal:login")
 @require_GET
 def ticket_detail(request, slug, pk):
-    membership = get_customer_membership(request.user, slug)
+    membership = get_portal_membership(
+        request.user, slug, Membership.Role.CUSTOMER
+    )
     ticket = get_object_or_404(
         Ticket,
         pk=pk,
         organization=membership.organization,
         requester=membership,
     )
-    replies = ticket.messages.filter(
-        visibility=TicketMessage.Visibility.PUBLIC,
-    ).order_by("-created_at", "-pk")
-    reply_page = Paginator(replies, 20).get_page(request.GET.get("page"))
+    return render_ticket_detail(request, membership.organization, ticket)
 
+
+@login_required(login_url="portal:login")
+@require_GET
+def staff_ticket_detail(request, slug, pk):
+    membership = get_portal_membership(
+        request.user, slug, Membership.Role.AGENT, Membership.Role.ADMIN
+    )
+    ticket = get_object_or_404(
+        Ticket.objects.select_related("assignee__user"),
+        pk=pk,
+        organization=membership.organization,
+    )
+    return render_ticket_detail(
+        request, membership.organization, ticket, staff_view=True
+    )
+
+
+def render_ticket_detail(request, organization, ticket, *, staff_view=False):
+    messages = ticket.messages.order_by("-created_at", "-pk")
+    if not staff_view:
+        messages = messages.filter(visibility=TicketMessage.Visibility.PUBLIC)
+
+    reply_page = Paginator(messages, 20).get_page(request.GET.get("page"))
     return render(request, "portal/ticket_detail.html", {
-        "organization": membership.organization,
+        "organization": organization,
         "ticket": ticket,
         "reply_page": reply_page,
+        "staff_view": staff_view,
     })
