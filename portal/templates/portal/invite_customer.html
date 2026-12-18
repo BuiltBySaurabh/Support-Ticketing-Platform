@@ -1,0 +1,26 @@
+{% extends "portal/base.html" %}
+
+{% block title %}Invite customer Â· Support Desk{% endblock %}
+
+{% block content %}
+<section class="panel login-panel">
+    <a href="{% url 'portal:organization-dashboard' slug=organization.slug %}">
+        Back to Organization Dashboard
+    </a>
+    <h1>Invite customer</h1>
+    <p>{{ organization.name }}</p>
+
+    {% if invitation_url %}
+        <label for="invitation-url">Invitation link</label>
+        <input id="invitation-url" type="url" value="{{ invitation_url }}" readonly>
+        <p>Copy this link and share it with {{ form.cleaned_data.email }}. It can be used once within 48 hours.</p>
+        <a href="{% url 'portal:invite-customer' slug=organization.slug %}">Invite another customer</a>
+    {% else %}
+        <form method="post">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <button type="submit">Create invitation</button>
+        </form>
+    {% endif %}
+</section>
+{% endblock %}

@@ -32,3 +32,12 @@ class Membership(models.Model):
 
     def __str__(self):
         return f"{self.user} at {self.organization}"
+
+
+class CustomerInvitation(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    created_by = models.ForeignKey(Membership, on_delete=models.PROTECT)
+    email = models.EmailField()
+    token_digest = models.CharField(max_length=64, unique=True, editable=False)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)

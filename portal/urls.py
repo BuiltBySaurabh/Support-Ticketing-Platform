@@ -3,7 +3,7 @@ from django.contrib.auth.views import LoginView, LogoutView
 from django.urls import path
 from django.views.generic import TemplateView
 
-from . import views
+from . import onboarding, views
 
 
 app_name = "portal"
@@ -17,6 +17,12 @@ urlpatterns = [
             redirect_authenticated_user=True,
         ),
         name="login",
+    ),
+    path("signup/", onboarding.customer_signup, name="customer-signup"),
+    path(
+        "signup/<str:token>/",
+        onboarding.customer_signup,
+        name="accept-customer-invitation",
     ),
     path(
         "tickets/",
@@ -35,6 +41,11 @@ urlpatterns = [
         "organizations/<slug:slug>/tickets/<int:pk>/",
         views.ticket_detail,
         name="ticket-detail",
+    ),
+    path(
+        "organizations/<slug:slug>/invite-customer/",
+        onboarding.invite_customer,
+        name="invite-customer",
     ),
     path(
         "organizations/<slug:slug>/dashboard/",
