@@ -1,0 +1,27 @@
+{% extends "portal/base.html" %}
+
+{% block title %}Create a customer account Â· Support Desk{% endblock %}
+
+{% block content %}
+<section class="panel login-panel">
+    <h1>Create a customer account</h1>
+
+    {% if invalid_invitation %}
+        <p>This invitation is invalid, expired, or already used. Ask your organization admin for a new link.</p>
+    {% elif user.is_authenticated and invitation %}
+        <p>Open the invitation in a private browser window to create the customer account.</p>
+    {% elif form %}
+        <p>Join {{ invitation.organization.name }} as a customer.</p>
+        <p><strong>Email</strong> {{ invitation.email }}</p>
+        <form method="post">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <button type="submit">Create account</button>
+        </form>
+    {% else %}
+        <p>Ask your organization admin for an invitation link. Open that link to create your account.</p>
+    {% endif %}
+
+    <p><a href="{% url 'portal:login' %}">Back to sign in</a></p>
+</section>
+{% endblock %}
