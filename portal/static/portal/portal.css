@@ -134,3 +134,14 @@ textarea {
     padding-block: 0.75rem;
     border-top: 1px solid #d9e3e0;
 }
+#reply-draft {
+    margin-block: 1rem;
+    padding: 1rem;
+    border: 1px solid #d9e3e0;
+    border-radius: 8px;
+    background: #f2f5f4;
+}
+
+#draft-sources {
+    margin-top: 0.75rem;
+}
