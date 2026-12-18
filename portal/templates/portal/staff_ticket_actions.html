@@ -1,0 +1,45 @@
+<section id="ticket-actions" aria-labelledby="ticket-actions-heading">
+    <h2 id="ticket-actions-heading">Ticket actions</h2>
+    <p id="ticket-action-message" role="status"></p>
+
+    {% if can_claim %}
+        <form method="post" action="{% url 'ticket-assign' slug=organization.slug pk=ticket.pk %}">
+            {% csrf_token %}
+            <button type="submit">Claim ticket</button>
+        </form>
+    {% endif %}
+
+    {% if can_start_work %}
+        <form method="post" action="{% url 'ticket-transition' slug=organization.slug pk=ticket.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="status" value="in_progress">
+            <button type="submit">Start work</button>
+        </form>
+    {% endif %}
+
+    <form method="post" action="{% url 'ticket-messages' slug=organization.slug pk=ticket.pk %}">
+        {% csrf_token %}
+        <p>
+            <label for="message-visibility">Message type</label>
+            <select id="message-visibility" name="visibility">
+                <option value="public">Public reply</option>
+                <option value="internal">Internal note</option>
+            </select>
+        </p>
+        <p>
+            <label for="staff-message">Message</label>
+            <textarea id="staff-message" name="body" rows="4" maxlength="5000" required></textarea>
+        </p>
+        <button type="submit">Post message</button>
+    </form>
+
+    <form method="post" action="{% url 'ticket-transition' slug=organization.slug pk=ticket.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="status" value="resolved">
+        <p>
+            <label for="resolution">Public resolution</label>
+            <textarea id="resolution" name="resolution" rows="4" maxlength="5000" required></textarea>
+        </p>
+        <button type="submit">Resolve ticket</button>
+    </form>
+</section>

@@ -129,3 +129,8 @@ textarea {
     padding-block: 0.75rem;
     border-top: 1px solid #d9e3e0;
 }
+#ticket-actions form {
+    margin-bottom: 1rem;
+    padding-block: 0.75rem;
+    border-top: 1px solid #d9e3e0;
+}
