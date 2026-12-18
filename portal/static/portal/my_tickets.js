@@ -8,6 +8,7 @@ const pagination = document.querySelector("#ticket-pagination");
 const previous = document.querySelector("#previous-page");
 const next = document.querySelector("#next-page");
 const newTicketLink = document.querySelector("#new-ticket-link");
+const dashboardLink = document.querySelector("#organization-dashboard-link");
 const heading = document.querySelector("#ticket-heading");
 const queueFilter = document.querySelector("#queue-filter");
 const statusFilter = document.querySelector("#ticket-status");
@@ -54,6 +55,8 @@ async function loadTickets(page = 1) {
     document.title = `${title} Â· Support Desk`;
     newTicketLink.hidden = !isCustomer;
     newTicketLink.href = portal.dataset.newTicketUrl.replace("org-placeholder", slug);
+    dashboardLink.hidden = membership.role !== "admin";
+    dashboardLink.href = portal.dataset.dashboardUrl.replace("org-placeholder", slug);
     queueFilter.hidden = isCustomer;
 
     message.textContent = "Loading your tickets…";
