@@ -37,6 +37,11 @@ urlpatterns = [
         name="ticket-detail",
     ),
     path(
+        "organizations/<slug:slug>/dashboard/",
+        views.organization_dashboard,
+        name="organization-dashboard",
+    ),
+    path(
         "organizations/<slug:slug>/queue/<int:pk>/",
         views.staff_ticket_detail,
         name="staff-ticket-detail",

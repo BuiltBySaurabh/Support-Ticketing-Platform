@@ -1,0 +1,95 @@
+{% extends "portal/base.html" %}
+
+{% block title %}Organization dashboard · Support Desk{% endblock %}
+
+{% block content %}
+<section class="panel organization-dashboard">
+    <a href="{% url 'portal:my-tickets' %}?organization={{ organization.slug|urlencode }}">
+        Back to Ticket Queue
+    </a>
+    <h1>Organization dashboard</h1>
+    <p>{{ organization.name }}</p>
+
+    <dl class="dashboard-summary" aria-label="Organization ticket totals">
+        <div><dt>Open</dt><dd>{{ summary.open }}</dd></div>
+        <div><dt>In progress</dt><dd>{{ summary.in_progress }}</dd></div>
+        <div><dt>Resolved</dt><dd>{{ summary.resolved }}</dd></div>
+        <div><dt>Overdue</dt><dd>{{ summary.overdue }}</dd></div>
+    </dl>
+
+    <form method="get" class="dashboard-filters" aria-label="Filter tickets">
+        <div>{{ filters.status.as_field_group }}</div>
+        <div>{{ filters.assignee.as_field_group }}</div>
+        <div class="dashboard-checkbox">
+            {{ filters.overdue_only }} {{ filters.overdue_only.label_tag }}
+        </div>
+        <button type="submit">Apply filters</button>
+        <a href="{% url 'portal:organization-dashboard' slug=organization.slug %}">Clear filters</a>
+    </form>
+
+    <h2>Tickets</h2>
+    {% if ticket_page %}
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col">Ticket</th>
+                        <th scope="col">Subject</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Assignee</th>
+                        <th scope="col">Overdue deadline</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for ticket in ticket_page %}
+                        <tr>
+                            <td>#{{ ticket.pk }}</td>
+                            <th scope="row">
+                                <a href="{% url 'portal:staff-ticket-detail' slug=organization.slug pk=ticket.pk %}">
+                                    {{ ticket.subject }}
+                                </a>
+                            </th>
+                            <td>{{ ticket.get_status_display }}</td>
+                            <td>
+                                {% if ticket.assignee %}
+                                    {{ ticket.assignee.user.get_username }}
+                                {% else %}
+                                    Unassigned
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if ticket.first_response_overdue or ticket.resolution_overdue %}
+                                    <span class="dashboard-overdue">
+                                        {% if ticket.first_response_overdue and ticket.resolution_overdue %}
+                                            First response and resolution
+                                        {% elif ticket.first_response_overdue %}
+                                            First response
+                                        {% else %}
+                                            Resolution
+                                        {% endif %}
+                                    </span>
+                                {% else %}
+                                    None
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if ticket_page.has_other_pages %}
+            <nav class="dashboard-pagination" aria-label="Ticket pages">
+                {% if ticket_page.has_previous %}
+                    <a href="?{{ page_query }}page={{ ticket_page.previous_page_number }}">Previous</a>
+                {% endif %}
+                <span>Page {{ ticket_page.number }} of {{ ticket_page.paginator.num_pages }}</span>
+                {% if ticket_page.has_next %}
+                    <a href="?{{ page_query }}page={{ ticket_page.next_page_number }}">Next</a>
+                {% endif %}
+            </nav>
+        {% endif %}
+    {% else %}
+        <p>No tickets match these filters.</p>
+    {% endif %}
+</section>
+{% endblock %}

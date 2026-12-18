@@ -145,3 +145,61 @@ textarea {
 #draft-sources {
     margin-top: 0.75rem;
 }
+
+.organization-dashboard h1 {
+    margin-top: 0.75rem;
+}
+
+.dashboard-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+    gap: 0.75rem;
+    margin-block: 1.5rem;
+}
+
+.dashboard-summary > div {
+    padding: 0.85rem;
+    border: 1px solid #d9e3e0;
+    border-radius: 8px;
+    background: #f2f5f4;
+}
+
+.dashboard-summary dd {
+    margin: 0.3rem 0 0;
+    font-size: 1.5rem;
+    font-weight: 700;
+}
+
+.dashboard-filters,
+.dashboard-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    margin-block: 1.25rem;
+}
+
+.dashboard-filters {
+    align-items: end;
+}
+
+.dashboard-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding-block: 0.55rem;
+}
+
+.dashboard-checkbox input {
+    width: auto;
+    margin: 0;
+}
+
+.dashboard-checkbox label {
+    margin: 0;
+}
+
+.dashboard-overdue {
+    color: #922835;
+    font-weight: 600;
+}
