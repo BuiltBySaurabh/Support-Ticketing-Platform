@@ -26,6 +26,22 @@
                 <option value="internal">Internal note</option>
             </select>
         </p>
+        <div id="reply-draft"
+             data-url="{% url 'ticket-reply-suggestion' slug=organization.slug pk=ticket.pk %}">
+            <button type="button" id="suggest-reply">Suggest reply</button>
+            <p id="draft-message" role="status"></p>
+
+            <div id="draft-preview" hidden>
+                <h3>Suggested reply</h3>
+                <p id="draft-text" class="ticket-text"></p>
+                <button type="button" id="use-draft">Use draft</button>
+            </div>
+
+            <details id="draft-sources" hidden>
+                <summary>Knowledge sources</summary>
+                <ul id="draft-source-list"></ul>
+            </details>
+        </div>
         <p>
             <label for="staff-message">Message</label>
             <textarea id="staff-message" name="body" rows="4" maxlength="5000" required></textarea>

@@ -29,6 +29,7 @@
     {% if can_work_ticket %}
         {% include "portal/staff_ticket_actions.html" %}
         <script src="{% static 'portal/staff_ticket_actions.js' %}" defer></script>
+        <script src="{% static 'portal/reply_draft.js' %}" defer></script>
     {% endif %}
     <h2>{% if staff_view %}Messages{% else %}Public replies{% endif %}</h2>
     {% for reply in reply_page %}
