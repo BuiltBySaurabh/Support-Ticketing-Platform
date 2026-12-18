@@ -56,14 +56,28 @@ def staff_ticket_detail(request, slug, pk):
         organization=membership.organization,
     )
     return render_ticket_detail(
-        request, membership.organization, ticket, staff_view=True
+        request, membership.organization, ticket, staff_membership=membership
     )
 
 
-def render_ticket_detail(request, organization, ticket, *, staff_view=False):
+def render_ticket_detail(request, organization, ticket, *, staff_membership=None):
+    staff_view = staff_membership is not None
     messages = ticket.messages.order_by("-created_at", "-pk")
     if not staff_view:
         messages = messages.filter(visibility=TicketMessage.Visibility.PUBLIC)
+
+    active_ticket = ticket.status in (Ticket.Status.OPEN, Ticket.Status.IN_PROGRESS)
+    can_work_ticket = staff_view and active_ticket
+    can_claim = (
+        can_work_ticket
+        and staff_membership.role == Membership.Role.AGENT
+        and ticket.assignee_id is None
+    )
+    can_start_work = (
+        staff_view
+        and ticket.status == Ticket.Status.OPEN
+        and ticket.assignee_id is not None
+    )
 
     reply_page = Paginator(messages, 20).get_page(request.GET.get("page"))
     return render(request, "portal/ticket_detail.html", {
@@ -71,4 +85,7 @@ def render_ticket_detail(request, organization, ticket, *, staff_view=False):
         "ticket": ticket,
         "reply_page": reply_page,
         "staff_view": staff_view,
+        "can_work_ticket": can_work_ticket,
+        "can_claim": can_claim,
+        "can_start_work": can_start_work,
     })
