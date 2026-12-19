@@ -7,6 +7,22 @@
             {% csrf_token %}
             <button type="submit">Claim ticket</button>
         </form>
+    {% elif can_assign %}
+        <form method="post" action="{% url 'ticket-assign' slug=organization.slug pk=ticket.pk %}">
+            {% csrf_token %}
+            <p>
+                <label for="ticket-assignee">Assign to</label>
+                <select id="ticket-assignee" name="assignee_id" required>
+                    <option value="">Choose a staff member</option>
+                    {% for candidate in assignment_candidates %}
+                        <option value="{{ candidate.pk }}"{% if candidate.pk == ticket.assignee_id %} selected{% endif %}>
+                            {{ candidate.user.get_username }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </p>
+            <button type="submit">Save assignment</button>
+        </form>
     {% endif %}
 
     {% if can_start_work %}

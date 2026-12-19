@@ -131,6 +131,15 @@ def render_ticket_detail(request, organization, ticket, *, staff_membership=None
 
     active_ticket = ticket.status in (Ticket.Status.OPEN, Ticket.Status.IN_PROGRESS)
     can_work_ticket = staff_view and active_ticket
+    can_assign = can_work_ticket and staff_membership.role == Membership.Role.ADMIN
+    assignment_candidates = ()
+    if can_assign:
+        assignment_candidates = Membership.objects.filter(
+            organization=organization,
+            role__in=(Membership.Role.AGENT, Membership.Role.ADMIN),
+            is_active=True,
+            user__is_active=True,
+        ).select_related("user").order_by("user__username", "pk")
     can_claim = (
         can_work_ticket
         and staff_membership.role == Membership.Role.AGENT
@@ -151,5 +160,7 @@ def render_ticket_detail(request, organization, ticket, *, staff_membership=None
         "can_work_ticket": can_work_ticket,
         "can_customer_reply": not staff_view and active_ticket,
         "can_claim": can_claim,
+        "can_assign": can_assign,
+        "assignment_candidates": assignment_candidates,
         "can_start_work": can_start_work,
     })
