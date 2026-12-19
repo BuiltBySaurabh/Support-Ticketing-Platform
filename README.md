@@ -1,6 +1,6 @@
 # Support Ticketing Platform
 
-A Django REST API for managing support tickets across organizations. Customers open and track tickets. Agents handle tickets, add internal notes, and request AI-assisted replies. Organization admins manage memberships and publish knowledge articles. PostgreSQL stores tickets and SLA events, pgvector retrieves relevant passages, and Ollama generates drafts locally for staff review.
+A multi-organization support desk built with Django, Django REST Framework, and PostgreSQL. Customers join by invitation, raise tickets, and follow public replies. Agents use a ticket queue to claim issues, write replies and internal notes, and resolve tickets. Organization admins can invite customers, assign tickets, and monitor overdue SLA deadlines. The platform admin manages organizations and memberships through Django Admin. Published knowledge articles power local AI reply drafts through pgvector and Ollama.
 
 ## Windows setup
 
@@ -45,14 +45,24 @@ python manage.py runserver
 
 Ollama serves draft requests locally. The relevance model downloads during setup, and MiniLM downloads on the first indexing or evaluation run.
 
-## Try it with synthetic data
+## Try the portal with synthetic data
 
-1. In [Django admin](http://127.0.0.1:8000/admin/), create an organization with slug `northwind`. Create test users and add `customer`, `agent`, and `admin` memberships to that organization.
-2. In the same admin, create a knowledge document with slug `password-reset` and a draft revision numbered `1`. For example, the article can tell customers to select **Forgot password** on the sign-in page, enter their account email, and follow the reset link.
-3. Sign in as the organization admin and submit `POST {}` to `/api/v1/organizations/northwind/knowledge-documents/password-reset/revisions/1/publish/`. Then run `python manage.py index_knowledge northwind` in PowerShell.
-4. Sign in as the customer and create a ticket at `/api/v1/organizations/northwind/tickets/`. Example JSON: `{"subject":"Password reset","description":"I forgot my password. What do I do?"}`.
-5. Sign in as the agent and submit `POST {}` to `/api/v1/organizations/northwind/tickets/<id>/reply-suggestion/`. Review the `suggestion`, `draft_status`, and `sources` fields. The draft requires staff review before sending.
-6. As the agent, submit `{"status":"resolved","resolution":"Select Forgot password and follow the reset email."}` to the ticket's `/transition/` endpoint. Read `/events/` on the same ticket to see the status change.
+1. In [Django Admin](http://127.0.0.1:8000/admin/), create an active organization and add users with **Tenant administrator** and **Agent** memberships in that organization.
+2. Sign in at the [portal](http://127.0.0.1:8000/) as the organization admin. Select the organization and open **Organization dashboard → Invite customer**. Enter a test email and copy the invitation link. The link expires after 48 hours and can be used once.
+3. Open the invitation in a private browser window. Create the customer account, then use **My Tickets → New ticket** to submit an issue.
+4. As the organization admin, open the ticket from the dashboard, select an agent under **Assign to**, and click **Save assignment**. The dashboard can filter tickets by status, assignee, or overdue SLA deadlines.
+5. As the agent, open the ticket from **Ticket Queue**. Click **Start work**, post a public reply, and optionally add an internal note. Enter a public resolution and click **Resolve ticket** when the issue is fixed.
+6. As the customer, open the ticket from **My Tickets**. Check its status and public replies. While a ticket is open or in progress, use **Add a reply** to answer the agent. Internal notes are visible to staff.
+
+### Try the local AI draft
+
+Create a knowledge document and draft revision in Django Admin. As the organization admin, publish it by sending `POST {}` to `/api/v1/organizations/<slug>/knowledge-documents/<document-slug>/revisions/<number>/publish/`. Then index the published article:
+
+```powershell
+python manage.py index_knowledge your-organization-slug
+```
+
+With Ollama running, open a matching active ticket as an agent and click **Suggest reply**. Review the draft and knowledge sources. **Use draft** copies the text into an empty public reply field for editing. **Post message** sends it. If the available passages do not support a draft, the agent can still write a reply manually.
 
 ## Tests and evaluation
 
