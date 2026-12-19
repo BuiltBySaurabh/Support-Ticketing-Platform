@@ -149,6 +149,7 @@ def render_ticket_detail(request, organization, ticket, *, staff_membership=None
         "reply_page": reply_page,
         "staff_view": staff_view,
         "can_work_ticket": can_work_ticket,
+        "can_customer_reply": not staff_view and active_ticket,
         "can_claim": can_claim,
         "can_start_work": can_start_work,
     })
