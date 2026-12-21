@@ -1,0 +1,28 @@
+name: Bug report
+description: Report a problem you can reproduce in the portal or API
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use synthetic tickets and redact credentials and invitation links.
+        For suspected vulnerabilities, follow the repository's Security policy.
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the portal page or API route and the account role.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+      description: Describe what you expected and what happened.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Branch or commit
+      placeholder: main
