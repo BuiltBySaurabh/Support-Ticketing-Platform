@@ -1,0 +1,72 @@
+name: Django CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  django-tests:
+    name: Django tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    env:
+      DB_PASSWORD: ci-test-password
+
+    services:
+      postgres:
+        image: pgvector/pgvector:1.0.0-pg19-trixie
+        env:
+          POSTGRES_PASSWORD: ci-bootstrap-password
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd="pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          torch_requirement="$(grep -m 1 '^torch==' requirements.txt | tr -d '\r')"
+          python -m pip install --no-deps --index-url https://download.pytorch.org/whl/cpu "$torch_requirement"
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Set up PostgreSQL and pgvector
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec -i "$POSTGRES_CONTAINER" psql -U postgres -d postgres \
+            -v ON_ERROR_STOP=1 -v app_password="$DB_PASSWORD" <<'SQL'
+          CREATE ROLE support_app LOGIN PASSWORD :'app_password';
+          CREATE DATABASE support_ticketing OWNER support_app;
+          CREATE DATABASE test_support_ticketing OWNER support_app;
+          \connect support_ticketing
+          CREATE EXTENSION vector;
+          \connect test_support_ticketing
+          CREATE EXTENSION vector;
+          SQL
+
+      - name: Run Django checks and tests
+        run: |
+          python manage.py check
+          python manage.py test --keepdb
