@@ -2,7 +2,7 @@
 
 A multi-organization support desk with a Django web portal and REST API. Customers join by invitation and follow their tickets through resolution. Agents manage the queue, and organization admins assign tickets and monitor overdue work.
 
-[Windows setup](#windows-setup) · [Portal walkthrough](#try-the-portal-with-synthetic-data) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md)
+[Windows setup](#windows-setup) · [Portal walkthrough](#try-the-portal-with-synthetic-data) · [Screenshots](#portal-screenshots) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md)
 
 ## Ticket workflow
 
@@ -16,6 +16,28 @@ flowchart LR
 ```
 
 During the conversation, customers can post public replies and staff can add internal notes. Staff can also request a local Ollama draft backed by published knowledge, review its sources, and edit it before sending. The organization dashboard shows SLA deadlines, and the platform administrator manages organizations through Django Admin.
+
+## Portal screenshots
+
+These views use synthetic tickets from the Northwind Demo organization.
+
+### Customer · My Tickets
+
+Customers can open a new ticket and track their existing requests.
+
+![Customer ticket list showing a New ticket button and tickets with different statuses](docs/screenshots/customer-my-tickets.jpg)
+
+### Agent · Ticket detail
+
+Agents can review the conversation, request an AI draft, and resolve the ticket.
+
+![Agent ticket detail showing public replies, an internal note, and the actions to suggest a reply or resolve the ticket](docs/screenshots/agent-ticket.jpg)
+
+### Organization admin · Dashboard
+
+Organization admins can filter tickets by status or assignee and see which tickets are overdue.
+
+![Organization dashboard showing counts by status, filters, and overdue SLA deadlines](docs/screenshots/organization-dashboard.jpg)
 
 ## Windows setup
 
