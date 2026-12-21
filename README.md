@@ -1,14 +1,31 @@
 # Support Ticketing Platform
 
-A multi-organization support desk built with Django, Django REST Framework, and PostgreSQL. Customers join by invitation, raise tickets, and follow public replies. Agents use a ticket queue to claim issues, write replies and internal notes, and resolve tickets. Organization admins can invite customers, assign tickets, and monitor overdue SLA deadlines. The platform admin manages organizations and memberships through Django Admin. Published knowledge articles power local AI reply drafts through pgvector and Ollama.
+A multi-organization support desk with a Django web portal and REST API. Customers join by invitation and follow their tickets through resolution. Agents manage the queue, and organization admins assign tickets and monitor overdue work.
+
+[Windows setup](#windows-setup) · [Portal walkthrough](#try-the-portal-with-synthetic-data) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md)
+
+## Ticket workflow
+
+```mermaid
+flowchart LR
+    Invite["Admin invites customer"] --> Create["Customer signs up and opens a ticket"]
+    Create --> Assign["Agent claims it or admin assigns it"]
+    Assign --> Work["Agent starts work and replies"]
+    Work --> Resolve["Agent resolves the ticket"]
+    Resolve --> Review["Customer reads the public resolution"]
+```
+
+During the conversation, customers can post public replies and staff can add internal notes. Staff can also request a local Ollama draft backed by published knowledge, review its sources, and edit it before sending. The organization dashboard shows SLA deadlines, and the platform administrator manages organizations through Django Admin.
 
 ## Windows setup
 
 Install Python 3.12, PostgreSQL with the `vector` extension available, and Ollama for Windows. See the [pgvector Windows instructions](https://github.com/pgvector/pgvector#windows) and [Ollama Windows instructions](https://docs.ollama.com/windows).
 
-From the project root in PowerShell:
+Use PowerShell to clone the repository and set up the environment.
 
 ```powershell
+git clone https://github.com/BuiltBySaurabh/Support-Ticketing-Platform.git
+Set-Location .\Support-Ticketing-Platform
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
